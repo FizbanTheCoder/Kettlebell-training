@@ -7,11 +7,11 @@ plugins {
 val buildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
 
 android {
-    namespace = "pl.fizban.kettlebell"
+    namespace = "pl.fizban.cleanemup"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "pl.fizban.kettlebell"
+        applicationId = "pl.fizban.cleanemup"
         minSdk = 26
         targetSdk = 35
         versionCode = buildNumber

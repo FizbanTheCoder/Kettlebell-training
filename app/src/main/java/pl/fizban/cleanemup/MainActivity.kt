@@ -1,12 +1,12 @@
-package pl.fizban.kettlebell
+package pl.fizban.cleanemup
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import pl.fizban.kettlebell.data.Store
-import pl.fizban.kettlebell.ui.App
+import pl.fizban.cleanemup.data.Store
+import pl.fizban.cleanemup.ui.App
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
