@@ -25,6 +25,14 @@ object Store {
         private set
     val shop = mutableStateListOf<ShopItem>()
     val planCounts = mutableStateMapOf<String, Int>()
+    val pantry = mutableStateListOf<PantryItem>()
+    val chat = mutableStateListOf<ChatMsg>()
+    private var nextPantryId = 1
+    /** Snapshot taken before the last assistant changes, for "Cofnij". */
+    private var undoPantry: List<PantryItem>? = null
+    private var undoDay: DayLog? = null
+    var canUndo by mutableStateOf(false)
+        private set
 
     fun today(): Long = LocalDate.now().toEpochDay()
 
@@ -36,6 +44,11 @@ object Store {
         lastReviewDay = prefs.getLong("reviewDay", 0L)
         shop.clear()
         shop.addAll(readShop())
+        pantry.clear()
+        pantry.addAll(readPantry())
+        nextPantryId = prefs.getInt("nextPantryId", 1)
+        chat.clear()
+        chat.addAll(readChat())
         planCounts.clear()
         planCounts.putAll(Shopping.defaultCounts)
         try {
@@ -103,6 +116,112 @@ object Store {
             model = prefs.getString("aiModel", d.model) ?: d.model,
             prefs = prefs.getString("aiPrefs", d.prefs) ?: d.prefs,
         )
+    }
+
+    fun applyAssistant(actions: List<Action>, epochDay: Long): List<String> {
+        val before = day(epochDay)
+        val r = Assistant.apply(actions, pantry.toList(), before, nextPantryId, System.currentTimeMillis())
+        if (r.summary.isEmpty()) return emptyList()
+        undoPantry = pantry.toList()
+        undoDay = before
+        canUndo = true
+        nextPantryId = r.nextId
+        setPantry(r.pantry)
+        days[epochDay] = r.day
+        saveDays()
+        return r.summary
+    }
+
+    fun undoAssistant() {
+        val p = undoPantry ?: return
+        val d = undoDay ?: return
+        setPantry(p)
+        days[d.epochDay] = d
+        saveDays()
+        undoPantry = null
+        undoDay = null
+        canUndo = false
+        addChat(ChatMsg(false, "Cofnięto ostatnie zmiany.", System.currentTimeMillis()))
+    }
+
+    fun setPantry(items: List<PantryItem>) {
+        pantry.clear()
+        pantry.addAll(items)
+        val arr = JSONArray()
+        for (i in items) {
+            arr.put(
+                JSONObject().put("id", i.id).put("n", i.name).put("q", i.qty).put("u", i.unit)
+                    .put("p", i.protein).put("k", i.kcal).put("c", i.carbs).put("f", i.fat)
+                    .put("s", i.starchy).put("v", i.veg).put("src", i.source)
+            )
+        }
+        prefs.edit().putString("pantry", arr.toString()).putInt("nextPantryId", nextPantryId).apply()
+    }
+
+    fun upsertPantry(item: PantryItem) {
+        val list = pantry.toMutableList()
+        val idx = list.indexOfFirst { it.id == item.id }
+        if (idx >= 0) {
+            list[idx] = item
+        } else {
+            list.add(item.copy(id = "p$nextPantryId"))
+            nextPantryId++
+        }
+        setPantry(list)
+    }
+
+    fun removePantry(id: String) = setPantry(pantry.filter { it.id != id })
+
+    private fun readPantry(): List<PantryItem> {
+        val raw = prefs.getString("pantry", null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                PantryItem(
+                    o.optString("id"), o.optString("n"), o.optDouble("q", 0.0), o.optString("u", "g"),
+                    o.optDouble("p", 0.0), o.optDouble("k", 0.0), o.optDouble("c", 0.0), o.optDouble("f", 0.0),
+                    o.optBoolean("s", false), o.optBoolean("v", false), o.optString("src", "szacunek")
+                )
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    fun addChat(m: ChatMsg) {
+        chat.add(m)
+        while (chat.size > 60) chat.removeAt(0)
+        val arr = JSONArray()
+        for (c in chat) {
+            arr.put(
+                JSONObject().put("u", c.fromUser).put("t", c.text).put("at", c.atMs).put("img", c.hadImage)
+                    .put("a", JSONArray().also { a -> c.applied.forEach { a.put(it) } })
+            )
+        }
+        prefs.edit().putString("chat", arr.toString()).apply()
+    }
+
+    fun clearChat() {
+        chat.clear()
+        prefs.edit().putString("chat", "[]").apply()
+    }
+
+    private fun readChat(): List<ChatMsg> {
+        val raw = prefs.getString("chat", null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                val a = o.optJSONArray("a") ?: JSONArray()
+                ChatMsg(
+                    o.optBoolean("u"), o.optString("t"), o.optLong("at"), o.optBoolean("img"),
+                    (0 until a.length()).map { a.optString(it) }
+                )
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
     }
 
     fun setPlanCount(id: String, n: Int) {

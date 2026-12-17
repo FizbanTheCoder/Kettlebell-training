@@ -269,6 +269,85 @@ object Ai {
         return AiShop(items, o.optString("menu", ""))
     }
 
+    data class AssistantResult(val reply: String, val actions: List<Action>)
+
+    private const val ASSISTANT_SYSTEM =
+        "Jesteś asystentem diety w aplikacji \"Dieta 7 kroków\". Mówisz po polsku, krótko i konkretnie. " +
+            "Użytkownik pisze, dyktuje albo przysyła zdjęcie: produktu, etykiety z tabelą wartości odżywczych, paragonu albo talerza. " +
+            "Twoje zadania: 1) prowadzić LODÓWKĘ (co ma w domu i ile), 2) zapisywać co zjadł, 3) po każdej wiadomości powiedzieć, czego mu dziś brakuje, a czego jest za dużo, i zaproponować następny krok. " +
+            "ZASADY: Gdy kupił / ma produkt -> pantry_add. Ze zdjęcia etykiety odczytaj wartości NA 100 g (jeśli tabela jest na porcję, przelicz na 100 g) i wagę opakowania; source=\"etykieta\". " +
+            "Bez etykiety użyj typowych wartości, source=\"szacunek\". Jajka i inne sztukowe: unit=\"szt\" i wartości na 1 sztukę. " +
+            "Gdy nie podał ilości, przyjmij wagę opakowania ze zdjęcia albo typowe opakowanie i powiedz to w odpowiedzi. " +
+            "starchy=true dla pieczywa, ziemniaków, batatów, ryżu, makaronu, kasz, płatków, owoców, słodyczy; veg=true dla warzyw nieskrobiowych. " +
+            "Gdy zjadł -> eat. Jeśli produkt jest w lodówce, podaj jego pantry_id (dopasuj po znaczeniu, nazwy mogą się różnić, np. \"indyk\" = \"Indyk mielony z udźca\") i ilość w jednostce produktu z lodówki; " +
+            "aplikacja sama policzy wartości z etykiety i odejmie z lodówki. Jeśli produktu nie ma w lodówce, pantry_id=null i podaj własny szacunek protein/kcal/starch(g)/veg(porcje 150 g)/fat. " +
+            "Gdy tylko kupił - NIE dodawaj eat. Gdy pyta lub planuje - bez akcji, tylko odpowiedź. Woda -> water (ml), trening -> workout, tran/omega-3 -> omega3. " +
+            "Gdy coś zużył lub wyrzucił bez jedzenia -> pantry_set z nową ilością (0 usuwa). " +
+            "ODPOWIEDŹ (reply): najpierw jednym zdaniem co zrobiłeś, potem stan po tej wiadomości liczbami (białko, kcal do limitu, skrobia względem zasady, warzywa, woda) - policz uwzględniając swoje akcje, " +
+            "potem konkretna propozycja kolejnego posiłku Z PRODUKTÓW Z LODÓWKI z gramaturą, tak żeby domknąć cele i nie przekroczyć limitu. Jeśli czegoś brakuje w lodówce, powiedz co dokupić. " +
+            "Max 90 słów, zwykły tekst bez markdown. " +
+            "Odpowiadasz WYŁĄCZNIE poprawnym JSON: {\"reply\":\"...\",\"actions\":[" +
+            "{\"type\":\"pantry_add\",\"name\":\"\",\"qty\":0,\"unit\":\"g|szt\",\"protein\":0,\"kcal\":0,\"carbs\":0,\"fat\":0,\"starchy\":false,\"veg\":false,\"source\":\"etykieta|szacunek\"}," +
+            "{\"type\":\"eat\",\"pantry_id\":\"p1|null\",\"name\":\"\",\"qty\":0,\"unit\":\"g|szt\",\"protein\":0,\"kcal\":0,\"starch\":0,\"veg\":0,\"fat\":false}," +
+            "{\"type\":\"pantry_set\",\"pantry_id\":\"p1\",\"qty\":0}," +
+            "{\"type\":\"water\",\"ml\":0},{\"type\":\"workout\",\"value\":true},{\"type\":\"omega3\",\"value\":true}]}. " +
+            RULES
+
+    suspend fun assistant(
+        cfg: AiSettings,
+        history: List<ChatMsg>,
+        message: String,
+        imageBase64: String?,
+        state: String,
+    ): AssistantResult {
+        val hist = history.takeLast(8).joinToString("\n") { (if (it.fromUser) "Użytkownik: " else "Asystent: ") + it.text.take(400) }
+        val user = buildString {
+            append("STAN APLIKACJI:\n").append(state)
+            if (hist.isNotBlank()) append("\nOSTATNIA ROZMOWA:\n").append(hist).append('\n')
+            append("\nNOWA WIADOMOŚĆ: ")
+            append(if (message.isBlank()) "(tylko zdjęcie – rozpoznaj i obsłuż)" else message)
+        }
+        val raw = chat(cfg, ASSISTANT_SYSTEM, user, imageBase64, maxTokens = 6000)
+        return parseAssistant(raw)
+    }
+
+    fun parseAssistant(raw: String): AssistantResult {
+        val start = raw.indexOf('{')
+        val end = raw.lastIndexOf('}')
+        if (start < 0 || end <= start) return AssistantResult(raw.trim().ifBlank { "Brak odpowiedzi." }, emptyList())
+        val o = try {
+            JSONObject(raw.substring(start, end + 1))
+        } catch (e: Exception) {
+            return AssistantResult(raw.trim(), emptyList())
+        }
+        val arr = o.optJSONArray("actions") ?: JSONArray()
+        val actions = mutableListOf<Action>()
+        for (i in 0 until arr.length()) {
+            val a = arr.optJSONObject(i) ?: continue
+            val pid = a.optString("pantry_id", "").let { if (it.isBlank() || it == "null") null else it }
+            val unit = if (a.optString("unit", "g").trim().lowercase().startsWith("szt")) "szt" else "g"
+            when (a.optString("type")) {
+                "pantry_add" -> actions += Action.PantryAdd(
+                    a.optString("name"), a.optDouble("qty", 0.0), unit,
+                    a.optDouble("protein", 0.0), a.optDouble("kcal", 0.0), a.optDouble("carbs", 0.0), a.optDouble("fat", 0.0),
+                    a.optBoolean("starchy", false), a.optBoolean("veg", false),
+                    a.optString("source", "szacunek").ifBlank { "szacunek" },
+                )
+                "eat" -> actions += Action.Eat(
+                    pid, a.optString("name"), a.optDouble("qty", 0.0), unit,
+                    a.optDouble("protein", 0.0).toInt(), a.optDouble("kcal", 0.0).toInt(),
+                    a.optDouble("starch", 0.0).toInt(), a.optDouble("veg", 0.0).toInt(), a.optBoolean("fat", false),
+                )
+                "pantry_set" -> if (pid != null) actions += Action.PantrySet(pid, a.optDouble("qty", 0.0))
+                "pantry_remove" -> if (pid != null) actions += Action.PantryRemove(pid)
+                "water" -> actions += Action.Water(a.optDouble("ml", 0.0).toInt())
+                "workout" -> actions += Action.Workout(a.optBoolean("value", true))
+                "omega3" -> actions += Action.Omega3(a.optBoolean("value", true))
+            }
+        }
+        return AssistantResult(o.optString("reply", "").ifBlank { "Gotowe." }, actions)
+    }
+
     /** Loads a photo, scales it to max [maxSide] px and returns preview + base64 JPEG. */
     fun loadPhoto(ctx: Context, uri: Uri, maxSide: Int = 1280): Pair<Bitmap, String>? = try {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

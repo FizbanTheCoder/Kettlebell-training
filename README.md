@@ -2,6 +2,8 @@
 
 Natywna aplikacja Android (Kotlin + Jetpack Compose) wspierająca dietę z rozdziału żywieniowego *More Kettlebell Muscle* (G. Neupert) – 7 kroków do redukcji, dostosowanych do polskich produktów.
 
+- **Asystent (ekran startowy)** – piszesz, dyktujesz albo robisz zdjęcie (produkt, etykieta z tabelą, paragon, talerz). AI prowadzi lodówkę i dziennik: „kupiłem” → produkt do lodówki z wartościami z etykiety; „zjadłem 250 g indyka” → wpis liczony z etykiety i odjęty z lodówki. Po każdej wiadomości mówi, czego brakuje / co za dużo, i proponuje posiłek z lodówki z gramaturą. Przycisk „Cofnij” odwraca ostatnie zmiany.
+- **Lodówka** – co masz w domu, ile zostało, wartości na 100 g / szt.; ręczna edycja.
 - **Dzień** – wynik X/7, seria „czystych” dni, przełącznik „trening tego dnia” (otwiera okno na skrobię po treningu, domyślnie 50 g), liczniki białka, kalorii, skrobi, warzyw i wody, omega-3, waga.
 - **Dodaj** – gotowe posiłki pod zasady (jajecznica ze szpinakiem, indyk mielony z warzywami, indyk z batatem po treningu), produkty białkowe, warzywa, tłuszcze, skrobia i własny wpis. Skrobia w dzień bez treningu lub ponad limit wymaga potwierdzenia.
 - **Zakupy** – lista z planu: za każdym razem wybierasz liczbę dni (bez wartości domyślnej) i ile z nich treningowych, ustawiasz talerze dziennie; składniki sumują się i zaokrąglają do sklepowych ilości. Opcjonalnie jadłospis + lista z AI. Odhaczanie, dopisywanie ręczne, wysyłanie listy jako tekst.

@@ -1,0 +1,193 @@
+package pl.fizban.dieta.data
+
+import kotlin.math.roundToInt
+
+/**
+ * A product the user has at home. Nutrition is per 100 g (unit "g") or per 1 piece (unit "szt").
+ */
+data class PantryItem(
+    val id: String,
+    val name: String,
+    val qty: Double,
+    val unit: String,
+    val protein: Double,
+    val kcal: Double,
+    val carbs: Double,
+    val fat: Double,
+    val starchy: Boolean,
+    val veg: Boolean,
+    val source: String,
+) {
+    val perLabel: String get() = if (unit == "szt") "1 szt." else "100 g"
+    fun factor(amount: Double): Double = if (unit == "szt") amount else amount / 100.0
+}
+
+data class ChatMsg(
+    val fromUser: Boolean,
+    val text: String,
+    val atMs: Long,
+    val hadImage: Boolean = false,
+    val applied: List<String> = emptyList(),
+)
+
+sealed class Action {
+    data class PantryAdd(
+        val name: String, val qty: Double, val unit: String,
+        val protein: Double, val kcal: Double, val carbs: Double, val fat: Double,
+        val starchy: Boolean, val veg: Boolean, val source: String,
+    ) : Action()
+
+    data class PantrySet(val id: String, val qty: Double) : Action()
+    data class PantryRemove(val id: String) : Action()
+    data class Eat(
+        val pantryId: String?, val name: String, val qty: Double, val unit: String,
+        val protein: Int, val kcal: Int, val starch: Int, val veg: Int, val fat: Boolean,
+    ) : Action()
+
+    data class Water(val ml: Int) : Action()
+    data class Workout(val value: Boolean) : Action()
+    data class Omega3(val value: Boolean) : Action()
+}
+
+data class ApplyResult(val pantry: List<PantryItem>, val day: DayLog, val summary: List<String>, val nextId: Int)
+
+object Assistant {
+    private fun fmtQty(q: Double, unit: String): String =
+        if (unit == "szt") "${q.roundToInt()} szt." else "${q.roundToInt()} g"
+
+    private fun norm(s: String) = s.trim().lowercase()
+
+    /** Applies AI actions deterministically. Values for pantry products come from the pantry (label), not the model. */
+    fun apply(actions: List<Action>, pantry: List<PantryItem>, day: DayLog, nextId: Int, nowMs: Long): ApplyResult {
+        val p = pantry.toMutableList()
+        var d = day
+        var id = nextId
+        val out = mutableListOf<String>()
+        for (a in actions) {
+            when (a) {
+                is Action.PantryAdd -> {
+                    if (a.name.isBlank() || a.qty < 0) continue
+                    val unit = if (a.unit == "szt") "szt" else "g"
+                    val idx = p.indexOfFirst { norm(it.name) == norm(a.name) && it.unit == unit }
+                    if (idx >= 0) {
+                        val old = p[idx]
+                        p[idx] = old.copy(
+                            qty = old.qty + a.qty,
+                            protein = a.protein, kcal = a.kcal, carbs = a.carbs, fat = a.fat,
+                            starchy = a.starchy, veg = a.veg, source = a.source,
+                        )
+                        out += "Lodówka: ${old.name} +${fmtQty(a.qty, unit)}"
+                    } else {
+                        p += PantryItem(
+                            "p$id", a.name.trim(), a.qty, unit, a.protein, a.kcal, a.carbs, a.fat,
+                            a.starchy, a.veg, a.source
+                        )
+                        id++
+                        out += "Lodówka: dodano ${a.name.trim()} (${fmtQty(a.qty, unit)}, ${a.source})"
+                    }
+                }
+                is Action.PantrySet -> {
+                    val idx = p.indexOfFirst { it.id == a.id }
+                    if (idx < 0) continue
+                    if (a.qty <= 0.0) {
+                        out += "Lodówka: usunięto ${p[idx].name}"
+                        p.removeAt(idx)
+                    } else {
+                        p[idx] = p[idx].copy(qty = a.qty)
+                        out += "Lodówka: ${p[idx].name} = ${fmtQty(a.qty, p[idx].unit)}"
+                    }
+                }
+                is Action.PantryRemove -> {
+                    val idx = p.indexOfFirst { it.id == a.id }
+                    if (idx >= 0) {
+                        out += "Lodówka: usunięto ${p[idx].name}"
+                        p.removeAt(idx)
+                    }
+                }
+                is Action.Eat -> {
+                    if (a.qty <= 0.0 && a.kcal <= 0) continue
+                    val idx = if (a.pantryId == null) -1 else p.indexOfFirst { it.id == a.pantryId }
+                    val entry: Entry
+                    if (idx >= 0) {
+                        val it = p[idx]
+                        val f = it.factor(a.qty)
+                        val vegPortions = if (!it.veg) 0 else if (it.unit == "g") ((a.qty / 150.0).roundToInt()).coerceAtLeast(if (a.qty >= 75) 1 else 0) else 0
+                        entry = Entry(
+                            name = "${it.name} (${fmtQty(a.qty, it.unit)})",
+                            protein = (it.protein * f).roundToInt(),
+                            kcal = (it.kcal * f).roundToInt(),
+                            starch = if (it.starchy) (it.carbs * f).roundToInt() else 0,
+                            veg = vegPortions,
+                            fat = it.fat * f >= 5.0,
+                            atMs = nowMs + out.size,
+                        )
+                        val left = (it.qty - a.qty).coerceAtLeast(0.0)
+                        p[idx] = it.copy(qty = left)
+                        out += "Zjedzone: ${entry.name} → B ${entry.protein} g, ${entry.kcal} kcal" +
+                            (if (entry.starch > 0) ", skrobia ${entry.starch} g" else "") +
+                            " · w lodówce zostało ${fmtQty(left, it.unit)}"
+                    } else {
+                        val unit = if (a.unit == "szt") "szt" else "g"
+                        entry = Entry(
+                            name = if (a.qty > 0) "${a.name.trim()} (${fmtQty(a.qty, unit)})" else a.name.trim(),
+                            protein = a.protein.coerceAtLeast(0),
+                            kcal = a.kcal.coerceAtLeast(0),
+                            starch = a.starch.coerceAtLeast(0),
+                            veg = a.veg.coerceAtLeast(0),
+                            fat = a.fat,
+                            atMs = nowMs + out.size,
+                        )
+                        out += "Zjedzone: ${entry.name} → B ${entry.protein} g, ${entry.kcal} kcal" +
+                            (if (entry.starch > 0) ", skrobia ${entry.starch} g" else "") + " (szacunek)"
+                    }
+                    d = d.copy(entries = d.entries + entry)
+                }
+                is Action.Water -> {
+                    if (a.ml == 0) continue
+                    d = d.copy(waterMl = (d.waterMl + a.ml).coerceAtLeast(0))
+                    out += "Woda: ${if (a.ml > 0) "+" else ""}${a.ml} ml"
+                }
+                is Action.Workout -> {
+                    d = d.copy(workout = a.value)
+                    out += if (a.value) "Trening: tak – okno na skrobię otwarte" else "Trening: nie"
+                }
+                is Action.Omega3 -> {
+                    d = d.copy(omega3 = a.value)
+                    out += if (a.value) "Omega-3: ✓" else "Omega-3: odznaczone"
+                }
+            }
+        }
+        return ApplyResult(p, d, out, id)
+    }
+
+    /** State description sent to the model with every message. */
+    fun context(day: DayLog, s: Settings, pantry: List<PantryItem>, time: String): String {
+        val water = Rules.waterTargetMl(s.bodyKg)
+        val sb = StringBuilder()
+        sb.append("Godzina: $time\n")
+        sb.append("Cele dzienne: białko ${s.proteinTarget} g, limit ${s.kcalTarget} kcal, warzywa ${s.vegTarget} porcji (150 g), woda $water ml, ")
+        sb.append("skrobia ${if (day.workout) "dozwolona po treningu do ${s.starchLimit} g" else "zakazana (dziś bez treningu)"}.\n")
+        sb.append("Dziś zjedzone: białko ${day.protein} g, ${day.kcal} kcal, skrobia ${day.starch} g, warzywa ${day.veg} porcji, woda ${day.waterMl} ml, ")
+        sb.append("omega-3 ${if (day.omega3) "tak" else "nie"}, trening ${if (day.workout) "tak" else "nie"}.\n")
+        sb.append("Brakuje: białko ${(s.proteinTarget - day.protein).coerceAtLeast(0)} g, ")
+        sb.append("kcal do limitu ${s.kcalTarget - day.kcal}, warzywa ${(s.vegTarget - day.veg).coerceAtLeast(0)} porcji, ")
+        sb.append("woda ${(water - day.waterMl).coerceAtLeast(0)} ml.\n")
+        if (day.entries.isNotEmpty()) {
+            sb.append("Posiłki dziś: ").append(day.entries.joinToString("; ") { "${it.name} B${it.protein} ${it.kcal}kcal" }).append('\n')
+        }
+        if (pantry.isEmpty()) {
+            sb.append("Lodówka: pusta.\n")
+        } else {
+            sb.append("Lodówka (id | nazwa | ilość | na ${"100 g lub 1 szt."}: białko, kcal, węglowodany, tłuszcz | flagi):\n")
+            for (it in pantry) {
+                sb.append("${it.id} | ${it.name} | ${fmtQty(it.qty, it.unit)} | na ${it.perLabel}: B ${fmt1(it.protein)}, ${fmt1(it.kcal)} kcal, W ${fmt1(it.carbs)}, T ${fmt1(it.fat)}")
+                if (it.starchy) sb.append(" | skrobia")
+                if (it.veg) sb.append(" | warzywo")
+                sb.append('\n')
+            }
+        }
+        return sb.toString()
+    }
+
+    fun fmt1(v: Double): String = if (v % 1.0 == 0.0) v.toInt().toString() else ((v * 10).roundToInt() / 10.0).toString()
+}

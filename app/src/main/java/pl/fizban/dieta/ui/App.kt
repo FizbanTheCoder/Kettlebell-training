@@ -27,11 +27,13 @@ object Ui {
     var day by mutableLongStateOf(Store.today())
 }
 
-enum class Tab(val label: String, val icon: String) {
+enum class Tab(val label: String, val icon: String, val inNav: Boolean = true) {
+    ASSISTANT("Asystent", "💬"),
     TODAY("Dzień", "☀"),
-    ADD("Dodaj", "＋"),
+    PANTRY("Lodówka", "🧊"),
     SHOP("Zakupy", "🛒"),
     HISTORY("Historia", "📈"),
+    ADD("Dodaj", "＋", inNav = false),
 }
 
 @Composable
@@ -47,10 +49,13 @@ fun App() {
         )
     ) {
         Surface(Modifier.fillMaxSize(), color = Bg) {
-            var tab by remember { mutableStateOf(Tab.TODAY) }
+            var tab by remember { mutableStateOf(Tab.ASSISTANT) }
+            var settingsOpen by remember { mutableStateOf(false) }
             Column(Modifier.fillMaxSize().systemBarsPadding()) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (tab) {
+                        Tab.ASSISTANT -> AssistantScreen(onOpenSettings = { settingsOpen = true })
+                        Tab.PANTRY -> PantryScreen()
                         Tab.TODAY -> TodayScreen(onAdd = { tab = Tab.ADD })
                         Tab.ADD -> AddScreen(onDone = { tab = Tab.TODAY })
                         Tab.SHOP -> ShoppingScreen()
@@ -60,13 +65,14 @@ fun App() {
                         })
                     }
                 }
+                if (settingsOpen) SettingsDialog { settingsOpen = false }
                 NavigationBar(containerColor = CardBg) {
-                    for (t in Tab.entries) {
+                    for (t in Tab.entries.filter { it.inNav }) {
                         NavigationBarItem(
-                            selected = tab == t,
+                            selected = tab == t || (tab == Tab.ADD && t == Tab.TODAY),
                             onClick = { tab = t },
                             icon = { Text(t.icon, fontSize = 20.sp) },
-                            label = { Text(t.label) },
+                            label = { Text(t.label, fontSize = 11.sp, maxLines = 1) },
                             colors = NavigationBarItemDefaults.colors(indicatorColor = CardBg2)
                         )
                     }
