@@ -154,7 +154,7 @@ object Ai {
     private fun context(day: DayLog, s: Settings): String =
         "Dziś: trening=${if (day.workout) "tak" else "nie"}, zjedzone białko ${day.protein}/${s.proteinTarget} g, " +
             "kalorie ${day.kcal}/${s.kcalTarget} kcal, skrobia ${day.starch} g (limit po treningu ${s.starchLimit} g), " +
-            "warzywa ${day.veg}/${s.vegTarget} porcji."
+            "warzywa ${day.veg}/${s.vegTarget} porcji, woda ${day.waterMl}/${Rules.waterTargetMl(s.bodyKg)} ml."
 
     private const val RULES =
         "Zasady diety: 1) jeść mniej niż zwykle (limit kalorii), 2) bez skrobi, 3) więcej zdrowych tłuszczów + omega-3, " +
@@ -239,7 +239,8 @@ object Ai {
 
     suspend fun shoppingList(cfg: AiSettings, request: String, s: Settings): AiShop {
         val system = "Jesteś dietetykiem. Układasz krótki jadłospis zgodny z zasadami diety i listę zakupów do niego, po polsku. $RULES " +
-            "Cele dzienne: białko ${s.proteinTarget} g, limit ${s.kcalTarget} kcal, warzywa ${s.vegTarget} porcji, skrobia tylko w dni treningowe do ${s.starchLimit} g. " +
+            "Cele dzienne: białko ${s.proteinTarget} g, limit ${s.kcalTarget} kcal, warzywa ${s.vegTarget} porcji, woda ${Rules.waterTargetMl(s.bodyKg)} ml, skrobia tylko w dni treningowe do ${s.starchLimit} g. " +
+            "Jeśli podajesz wodę, podaj dokładnie ten cel. " +
             "Preferencje: ${cfg.prefs} " +
             "Odpowiadasz WYŁĄCZNIE poprawnym JSON bez markdown: " +
             "{\"menu\":\"jadłospis zwykłym tekstem, dzień po dniu, max 90 słów\",\"items\":[{\"name\":\"produkt\",\"qty\":0,\"unit\":\"g|szt|ml|opak\",\"category\":\"Mięso i ryby|Jaja i nabiał|Warzywa|Skrobia|Tłuszcze|Inne\"}]}. " +
