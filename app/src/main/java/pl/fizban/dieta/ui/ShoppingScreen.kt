@@ -182,7 +182,7 @@ fun ShoppingScreen() {
                         aiErr = ""
                         scope.launch {
                             try {
-                                val r = Ai.shoppingList(Store.ai, aiText.ifBlank { "Plan na 2 dni, 1 trening." }, Store.settings)
+                                val r = Ai.shoppingList(Store.ai, aiText.ifBlank { "Plan na 2 dni, 1 trening." }, Store.settings, Store.shop.toList())
                                 Store.setShop(Shopping.merge(Store.shop.toList(), r.items))
                                 menu = r.menu
                                 Toast.makeText(ctx, "Dodano ${r.items.size} produktów", Toast.LENGTH_SHORT).show()

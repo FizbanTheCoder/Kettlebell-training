@@ -53,6 +53,17 @@ object Store {
         pantry.addAll(readPantry())
         catalog.clear()
         catalog.addAll(readCatalog())
+        // One-time seed: products bought before the catalog existed.
+        val missing = pantry.filter { p -> catalog.none { Assistant.norm(it.name) == Assistant.norm(p.name) && it.unit == p.unit } }
+        if (missing.isNotEmpty()) {
+            var c = catalog.toList()
+            for (p in missing) {
+                c = Assistant.upsertCatalog(
+                    c, CatalogItem(p.name, p.unit, p.protein, p.kcal, p.carbs, p.fat, p.starchy, p.veg, p.source, System.currentTimeMillis())
+                )
+            }
+            setCatalog(c)
+        }
         logFile = java.io.File(ctx.filesDir, "traffic_log.jsonl")
         logCount = readLogLines().size
         log("app_start", JSONObject().put("pantry", pantry.size).put("catalog", catalog.size).put("shop", shop.size))

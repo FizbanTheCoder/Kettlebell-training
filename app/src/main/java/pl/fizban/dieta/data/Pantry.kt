@@ -135,7 +135,9 @@ object Assistant {
         var id = nextId
         val out = mutableListOf<String>()
         val shopAdds = mutableListOf<ShopItem>()
-        for (a in actions) {
+        // The model sometimes repeats the same plan line twice in one answer – keep the first.
+        val acts = actions.filterIndexed { i, x -> x !is Action.PlanAdd || actions.indexOf(x) == i }
+        for (a in acts) {
             when (a) {
                 is Action.PantryAdd -> {
                     if (a.name.isBlank() || a.qty < 0) continue
@@ -255,11 +257,6 @@ object Assistant {
                 }
                 is Action.PlanAdd -> {
                     if (a.name.isBlank() && a.pantryId == null) continue
-                    // A new full plan from the model replaces the open part of the old one (no silent stacking).
-                    if (!planAdded && !planCleared) {
-                        d = d.copy(plan = d.plan.filter { it.done })
-                        if (planBefore.any { !it.done }) out += "Poprzedni plan zastąpiony nowym"
-                    }
                     planAdded = true
                     val nextNum = (d.plan.mapNotNull { it.id.removePrefix("m").toIntOrNull() }.maxOrNull() ?: 0) + 1
                     val pi = if (a.pantryId == null) -1 else p.indexOfFirst { it.id == a.pantryId }
@@ -273,7 +270,8 @@ object Assistant {
                         val reserved = d.plan.filter { !it.done && it.pantryId == p[pi].id }.sumOf { it.qty }
                         val free = (p[pi].qty - reserved).coerceAtLeast(0.0)
                         if (qtyUse > free) {
-                            out += "Uwaga: ${p[pi].name} – w lodówce jest tylko ${fmtQty(free, p[pi].unit)} wolne, plan ograniczony"
+                            out += if (free <= 0.0) "Pominięto w planie: ${p[pi].name} – brak w lodówce (dokup)"
+                            else "Uwaga: ${p[pi].name} – w lodówce wolne tylko ${fmtQty(free, p[pi].unit)}, plan ograniczony"
                             qtyUse = free
                         }
                         if (qtyUse <= 0.0) continue
@@ -419,16 +417,21 @@ object Assistant {
         if (day.entries.isNotEmpty()) {
             sb.append("Posiłki dziś: ").append(day.entries.joinToString("; ") { "${it.name} B${it.protein} ${it.kcal}kcal" }).append('\n')
         }
-        if (pantry.isEmpty()) {
+        val empty = pantry.filter { it.qty <= 0.0 }
+        val inFridge = pantry.filter { it.qty > 0.0 }
+        if (inFridge.isEmpty()) {
             sb.append("Lodówka: pusta.\n")
         } else {
             sb.append("Lodówka (id | nazwa | ilość | na ${"100 g lub 1 szt."}: białko, kcal, węglowodany, tłuszcz | flagi):\n")
-            for (it in pantry) {
+            for (it in inFridge) {
                 sb.append("${it.id} | ${it.name} | ${fmtQty(it.qty, it.unit)} | na ${it.perLabel}: B ${fmt1(it.protein)}, ${fmt1(it.kcal)} kcal, W ${fmt1(it.carbs)}, T ${fmt1(it.fat)}")
                 if (it.starchy) sb.append(" | skrobia")
                 if (it.veg) sb.append(" | warzywo")
                 sb.append('\n')
             }
+        }
+        if (empty.isNotEmpty()) {
+            sb.append("Skończyło się (NIE planuj tego, najwyżej zaproponuj dokupienie): ").append(empty.joinToString(", ") { it.name }).append('\n')
         }
         val toBuy = shop.filter { !it.checked }
         if (toBuy.isNotEmpty()) {

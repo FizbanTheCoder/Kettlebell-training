@@ -16,7 +16,7 @@ data class ShopItem(
     val cat: ShopCat,
     val checked: Boolean = false,
 ) {
-    val key: String get() = name.trim().lowercase() + "|" + unit.trim().lowercase()
+    val key: String get() = Shopping.nameKey(name) + "|" + unit.trim().lowercase()
 }
 
 data class Ing(val name: String, val qty: Double, val unit: String, val cat: ShopCat)
@@ -76,10 +76,19 @@ object Shopping {
         return acc.values.toList()
     }
 
+    private val noise = setOf("świeży", "świeża", "świeże", "swiezy", "l", "m", "xl", "s", "kurze", "kurzych", "extra", "virgin")
+
+    /** Name key that ignores word order, case and size/freshness words: "Mielony indyk" == "Indyk mielony", "Jajka L" == "Jajka". */
+    fun nameKey(name: String): String =
+        name.lowercase().replace(Regex("[^\\p{L}\\p{N} ]"), " ").split(' ')
+            .filter { it.isNotBlank() && it !in noise }.sorted().joinToString(" ")
+
     /** Adds [new] to [list], summing quantities of the same product (only among not-bought items). */
     fun merge(list: List<ShopItem>, new: List<ShopItem>): List<ShopItem> {
         val out = list.toMutableList()
-        for (n in new) {
+        for (n0 in new) {
+            if (nameKey(n0.name) == "woda" || nameKey(n0.name).isBlank()) continue
+            val n = if (n0.qty <= 0.0 && n0.unit.isNotBlank()) n0.copy(unit = "") else n0
             val idx = out.indexOfFirst { it.key == n.key && !it.checked }
             if (idx >= 0) out[idx] = out[idx].copy(qty = out[idx].qty + n.qty) else out.add(n)
         }

@@ -260,14 +260,16 @@ object Ai {
 
     data class AiShop(val items: List<ShopItem>, val menu: String)
 
-    suspend fun shoppingList(cfg: AiSettings, request: String, s: Settings): AiShop {
+    suspend fun shoppingList(cfg: AiSettings, request: String, s: Settings, current: List<ShopItem> = emptyList()): AiShop {
         val system = "Jesteś dietetykiem. Układasz krótki jadłospis zgodny z zasadami diety i listę zakupów do niego, po polsku. $RULES " +
             "Cele dzienne: białko ${s.proteinTarget} g, limit ${s.kcalTarget} kcal, warzywa ${s.vegTarget} porcji, woda ${Rules.waterTargetMl(s.bodyKg)} ml, skrobia tylko w dni treningowe do ${s.starchLimit} g. " +
             "Jeśli podajesz wodę, podaj dokładnie ten cel. " +
             "Preferencje: ${cfg.prefs} " +
             "Odpowiadasz WYŁĄCZNIE poprawnym JSON bez markdown: " +
             "{\"menu\":\"jadłospis zwykłym tekstem, dzień po dniu, max 90 słów\",\"items\":[{\"name\":\"produkt\",\"qty\":0,\"unit\":\"g|szt|ml|opak\",\"category\":\"Mięso i ryby|Jaja i nabiał|Warzywa|Skrobia|Tłuszcze|Inne\"}]}. " +
-            "Ilości łączne na cały okres, surowe produkty, sensowne do kupienia w polskim sklepie."
+            "Ilości łączne na cały okres, surowe produkty, sensowne do kupienia w polskim sklepie. Nie wpisuj wody ani przypraw. Każdy produkt raz. " +
+            (if (current.none { !it.checked }) "" else "Na liście JUŻ jest (nie dubluj, podaj tylko czego brakuje ponad to): " +
+                current.filter { !it.checked }.joinToString("; ") { it.name + " " + Shopping.shopQty(it) } + ". ")
         val raw = chat(cfg, system, request, maxTokens = 5000, purpose = "shopping_list")
         val start = raw.indexOf('{')
         val end = raw.lastIndexOf('}')
@@ -299,7 +301,7 @@ object Ai {
             "Użytkownik pisze, dyktuje albo przysyła zdjęcie: produktu, etykiety z tabelą wartości odżywczych, paragonu albo talerza. " +
             "Twoje zadania: 1) prowadzić LODÓWKĘ (co ma w domu i ile), 2) zapisywać co zjadł, 3) po każdej wiadomości powiedzieć, czego mu dziś brakuje, a czego jest za dużo, i zaproponować następny krok. " +
             "ZASADY: Gdy kupił / ma produkt -> pantry_add. Jeśli produkt jest na liście ZNANE PRODUKTY, użyj DOKŁADNIE tej nazwy (aplikacja weźmie zapamiętane wartości) i nie zgaduj wartości od nowa; source=\"etykieta\" daj tylko, gdy na TYM zdjęciu widać tabelę. Ze zdjęcia etykiety odczytaj wartości NA 100 g (jeśli tabela jest na porcję, przelicz na 100 g) i wagę opakowania; source=\"etykieta\". " +
-            "Bez etykiety użyj typowych wartości, source=\"szacunek\". Jajka i inne sztukowe: unit=\"szt\" i wartości na 1 sztukę. " +
+            "Bez etykiety użyj typowych wartości, source=\"szacunek\". Jednostka szt TYLKO dla jajek i produktów o stałej masie sztuki (np. jogurt w kubku, bułka); warzywa, owoce, mięso, sery ZAWSZE w g (kapusta ok. 1500 g, kalafior ok. 800 g) z wartościami na 100 g. " +
             "Gdy nie podał ilości, przyjmij wagę opakowania ze zdjęcia albo typowe opakowanie i powiedz to w odpowiedzi. " +
             "starchy=true dla pieczywa, ziemniaków, batatów, ryżu, makaronu, kasz, płatków, owoców, słodyczy; veg=true dla warzyw nieskrobiowych. " +
             "Gdy zjadł -> eat. Jeśli produkt jest w lodówce, podaj jego pantry_id (dopasuj po znaczeniu, nazwy mogą się różnić, np. \"indyk\" = \"Indyk mielony z udźca\") i ilość w jednostce produktu z lodówki; " +
@@ -313,7 +315,8 @@ object Ai {
             "TRYB PLANOWANIA: gdy prosi o plan / ułożenie dnia / dobranie białka -> plan_add (NIE eat!) dla każdego składnika, z meal (Śniadanie/Obiad/Kolacja/Przekąska/Po treningu), pantry_id gdy produkt jest w lodówce, i ilością dobraną tak, by po realizacji planu domknąć cele bez przekroczenia limitu kcal i zasad skrobi. " +
             "Gdy mówi, że robi/zjadł coś z planu -> plan_done z plan_id (qty tylko gdy zjadł inną ilość niż w planie: mniej lub więcej). Zmiana planu -> plan_remove + plan_add. Nowy plan od zera -> plan_clear i plan_add. " +
             "Plan to porcje na RESZTĘ DNIA: suma (zjedzone + plan) ma zmieścić się w limicie kcal i nie przekraczać lodówki. " +
-            "qty ZAWSZE w jednostce produktu z lodówki: dla [szt] liczba sztuk (np. 4 jajka = 4), dla [g] gramy. Nigdy nie planuj całych opakowań na raz. " +
+            "qty ZAWSZE w jednostce produktu z lodówki: dla [szt] liczba sztuk (np. 4 jajka = 4), dla [g] gramy. Nigdy nie planuj całych opakowań na raz. Każdą pozycję planu dodaj RAZ. Planuj tylko z produktów z ilością > 0. " +
+            "Jeśli z lodówki nie da się domknąć celu białka, ułóż maksimum z tego co jest i napisz, co i ile dokupić (możesz dodać shop_add). " +
             "Gdy chce wyzerować dzień / zacząć liczyć od nowa -> reset_day. " +
             "MASZ TYLKO TE AKCJE. Nie obiecuj ani nie twierdź, że zrobiłeś coś, na co nie ma akcji - powiedz wprost, że tego nie potrafisz. " +
             "ODPOWIEDŹ (reply): najpierw jednym zdaniem co zrobiłeś, potem stan po tej wiadomości liczbami (białko, kcal do limitu, skrobia względem zasady, warzywa, woda) - policz uwzględniając swoje akcje, " +
