@@ -1,12 +1,12 @@
-package pl.fizban.cleanemup
+package pl.fizban.dieta
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import pl.fizban.cleanemup.data.Store
-import pl.fizban.cleanemup.ui.App
+import pl.fizban.dieta.data.Store
+import pl.fizban.dieta.ui.App
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {

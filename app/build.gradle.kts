@@ -7,11 +7,11 @@ plugins {
 val buildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
 
 android {
-    namespace = "pl.fizban.cleanemup"
+    namespace = "pl.fizban.dieta"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "pl.fizban.cleanemup"
+        applicationId = "pl.fizban.dieta"
         minSdk = 26
         targetSdk = 35
         versionCode = buildNumber

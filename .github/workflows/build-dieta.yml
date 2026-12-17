@@ -1,8 +1,8 @@
-name: Build Clean Em Up APK
+name: Build Dieta 7 krokow APK
 
 on:
   push:
-    branches: [clean-em-up]
+    branches: [dieta-7-krokow]
   workflow_dispatch:
 
 permissions:
@@ -27,21 +27,21 @@ jobs:
           ./gradlew :app:assembleRelease --stacktrace
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk CleanEmUp-1.0.${{ github.run_number }}.apk
+        run: cp app/build/outputs/apk/release/app-release.apk Dieta7Krokow-1.0.${{ github.run_number }}.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: CleanEmUp-apk
-          path: CleanEmUp-*.apk
+          name: Dieta7Krokow-apk
+          path: Dieta7Krokow-*.apk
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: clean-em-up-${{ github.run_number }}
+          tag_name: dieta-${{ github.run_number }}
           target_commitish: ${{ github.sha }}
-          name: Clean Em Up 2.0 – 1.0.${{ github.run_number }}
+          name: Dieta 7 kroków – 1.0.${{ github.run_number }}
           body: |
             Pobierz plik .apk na telefonie i zainstaluj (zezwól na instalację z tego źródła).
-            Kolejne wersje instalują się na poprzedniej – dziennik zostaje.
-          files: CleanEmUp-*.apk
+            Kolejne wersje instalują się na poprzedniej – dane zostają.
+          files: Dieta7Krokow-*.apk
           make_latest: false

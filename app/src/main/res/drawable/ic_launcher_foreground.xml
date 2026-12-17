@@ -7,12 +7,12 @@
     <!-- handle -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#FFFF7A1A"
+        android:strokeColor="#FF7BC74D"
         android:strokeWidth="6"
         android:pathData="M40,52 L40,40 Q40,30 54,30 Q68,30 68,40 L68,52" />
     <!-- bell -->
     <path
-        android:fillColor="#FFFF7A1A"
+        android:fillColor="#FF7BC74D"
         android:pathData="M54,46 C67,46 76,55 76,66 C76,73 72,78 68,80 L40,80 C36,78 32,73 32,66 C32,55 41,46 54,46 Z" />
     <!-- flame -->
     <path

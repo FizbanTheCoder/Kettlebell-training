@@ -1,17 +1,12 @@
-# Clean ’Em Up 2.0 (Android)
+# Dieta 7 kroków (Android)
 
-Natywna aplikacja Android (Kotlin + Jetpack Compose) do programu **Clean ’Em Up 2.0** z *More Kettlebell Muscle* (G. Neupert): dwa odważniki, ciężar = 10RM wyciskania, 9 tygodni × 3 dni.
+Natywna aplikacja Android (Kotlin + Jetpack Compose) wspierająca dietę z rozdziału żywieniowego *More Kettlebell Muscle* (G. Neupert) – 7 kroków do redukcji, dostosowanych do polskich produktów.
 
-## Liczenie czasu
-- **Seria** = cały kompleks dnia jednym ciągiem, po 6 powtórzeń. Stoper liczy w górę od START, kończysz przyciskiem **KONIEC SERII**.
-- **Przerwa** = czas serii × proporcja tygodnia: ×2 (tyg. 1–3), ×1,5 (tyg. 4–6), ×1 (tyg. 7–9). Odliczanie z sygnałem 10 s przed końcem i 3-2-1.
-- Następna seria startuje automatycznie (można wyłączyć), jest „Cofnij koniec serii” na przypadkowe stuknięcie i „Pomiń przerwę”.
-- Czas oparty na `elapsedRealtime` – nie rozjeżdża się, ekran nie gaśnie w trakcie sesji.
+- **Dzień** – wynik X/7, seria „czystych” dni, przełącznik „trening tego dnia” (otwiera okno na skrobię po treningu, domyślnie 50 g), liczniki białka, kalorii, skrobi, warzyw i wody, omega-3, waga.
+- **Dodaj** – gotowe posiłki pod zasady (jajecznica ze szpinakiem, indyk mielony z warzywami, indyk z batatem po treningu), produkty białkowe, warzywa, tłuszcze, skrobia i własny wpis. Skrobia w dzień bez treningu lub ponad limit wymaga potwierdzenia.
+- **Historia** – ostatnie 7 dni, wykres wagi, lista dni, eksport CSV.
 
-## Ekrany
-- **Start** – ciężar 2 × kg, następna sesja z kompleksem, siatka planu 9 × 3, ustawienia.
-- **Trening** – fazy kolorami: przygotowanie / praca / przerwa, porównanie z poprzednią sesją tego samego dnia.
-- **Dziennik** – czasy serii i przerw, wykres średniego czasu serii dla każdego dnia, eksport CSV.
+Cele: woda ≈ 0,5 uncji na funt masy ciała (przeliczana po zapisaniu wagi), białko i limit kalorii ustawiane ręcznie (w ustawieniach widać też wartość „książkową” 1 g/funt). Wartości produktów są przybliżone.
 
 ## Instalacja
-Push na gałąź `clean-em-up` buduje APK w GitHub Actions i publikuje go w **Releases** (tag `clean-em-up-N`). Aplikacja ma własny identyfikator (`pl.fizban.cleanemup`), więc instaluje się obok Kettlebell Plan i Drogi S&S.
+Push na gałąź `dieta-7-krokow` buduje APK w GitHub Actions i publikuje go w **Releases** (tag `dieta-N`). Identyfikator `pl.fizban.dieta` – instaluje się obok aplikacji treningowych.
