@@ -94,6 +94,7 @@ object Ai {
         user: String,
         imageBase64: String? = null,
         maxTokens: Int = 4000,
+        purpose: String = "chat",
     ): String = withContext(Dispatchers.IO) {
         if (!cfg.ready) throw AiException("Brak klucza API – dodaj go w ustawieniach.")
         val body = JSONObject()
@@ -121,6 +122,10 @@ object Ai {
         }
 
         val conn = URL(cfg.host.trim().trimEnd('/') + "/v1/chat/completions").openConnection() as HttpURLConnection
+        val started = System.currentTimeMillis()
+        var httpCode = -1
+        var responseText = ""
+        var errorText: String? = null
         try {
             conn.requestMethod = "POST"
             conn.connectTimeout = 20_000
@@ -130,8 +135,10 @@ object Ai {
             conn.setRequestProperty("Authorization", "Bearer " + cfg.key.trim())
             conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
+            httpCode = code
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
+            responseText = text
             if (code !in 200..299) throw AiException("Błąd API ($code): ${text.take(300)}")
             val o = JSONObject(text)
             val base = o.optJSONObject("base_resp")
@@ -143,11 +150,27 @@ object Ai {
             val content = choices.getJSONObject(0).optJSONObject("message")?.optString("content") ?: ""
             content.replace(thinkTags, "").trim()
         } catch (e: AiException) {
+            errorText = e.message
             throw e
         } catch (e: Exception) {
+            errorText = e.message ?: e.javaClass.simpleName
             throw AiException("Brak połączenia lub zła odpowiedź: ${e.message ?: e.javaClass.simpleName}")
         } finally {
             conn.disconnect()
+            val entry = JSONObject()
+                .put("purpose", purpose)
+                .put("model", cfg.model)
+                .put("host", cfg.host)
+                .put("max_tokens", maxTokens)
+                .put("system", system)
+                .put("user", user)
+                .put("image", imageBase64 != null)
+                .put("image_kb", (imageBase64?.length ?: 0) * 3 / 4 / 1024)
+                .put("http", httpCode)
+                .put("ms", System.currentTimeMillis() - started)
+                .put("response", responseText)
+            if (errorText != null) entry.put("error", errorText)
+            Store.log("ai_call", entry)
         }
     }
 
@@ -170,7 +193,7 @@ object Ai {
             "Każdy składnik osobno. Gdy brak gramatury, przyjmij typową polską porcję i podaj ją w grams. Liczby całkowite. " +
             "note – jedno krótkie zdanie po polsku: na co uważać względem zasad diety (np. skrobia w dzień bez treningu) albo pusty tekst. $RULES"
         val user = (if (description.isBlank()) "Oszacuj posiłek ze zdjęcia." else "Posiłek: $description") + "\n" + context(day, s)
-        val raw = chat(cfg, system, user, imageBase64)
+        val raw = chat(cfg, system, user, imageBase64, purpose = "analyze_meal")
         return parseMeal(raw)
     }
 
@@ -207,7 +230,7 @@ object Ai {
             "Zwykły tekst, bez markdown, max 120 słów. Skrobię proponuj tylko, gdy był trening i nie przekroczy limitu."
         val user = context(day, s) +
             (if (available.isBlank()) " Zaproponuj następny posiłek." else " Mam w domu: $available. Zaproponuj następny posiłek z tego.")
-        return chat(cfg, system, user, maxTokens = 3000)
+        return chat(cfg, system, user, maxTokens = 3000, purpose = "suggest_meal")
     }
 
     suspend fun weeklyReview(cfg: AiSettings, days: Map<Long, DayLog>, s: Settings, today: Long): String {
@@ -232,7 +255,7 @@ object Ai {
             "Cele: białko ${s.proteinTarget} g, limit ${s.kcalTarget} kcal, warzywa ${s.vegTarget} porcji, woda ${Rules.waterTargetMl(s.bodyKg)} ml. " +
             "Napisz zwykłym tekstem, bez markdown, max 130 słów, trzy części: Co działa; Co kuleje (z liczbami); Jedna zmiana na następny tydzień – konkretna. " +
             "Nie moralizuj, nie dawaj porad medycznych."
-        return chat(cfg, system, "Ostatnie 7 dni:\n$sb", maxTokens = 3000)
+        return chat(cfg, system, "Ostatnie 7 dni:\n$sb", maxTokens = 3000, purpose = "weekly_review")
     }
 
     data class AiShop(val items: List<ShopItem>, val menu: String)
@@ -245,7 +268,7 @@ object Ai {
             "Odpowiadasz WYŁĄCZNIE poprawnym JSON bez markdown: " +
             "{\"menu\":\"jadłospis zwykłym tekstem, dzień po dniu, max 90 słów\",\"items\":[{\"name\":\"produkt\",\"qty\":0,\"unit\":\"g|szt|ml|opak\",\"category\":\"Mięso i ryby|Jaja i nabiał|Warzywa|Skrobia|Tłuszcze|Inne\"}]}. " +
             "Ilości łączne na cały okres, surowe produkty, sensowne do kupienia w polskim sklepie."
-        val raw = chat(cfg, system, request, maxTokens = 5000)
+        val raw = chat(cfg, system, request, maxTokens = 5000, purpose = "shopping_list")
         val start = raw.indexOf('{')
         val end = raw.lastIndexOf('}')
         if (start < 0 || end <= start) throw AiException("Model nie zwrócił listy. Spróbuj opisać plan inaczej.")
@@ -319,7 +342,7 @@ object Ai {
             append("\nNOWA WIADOMOŚĆ: ")
             append(if (message.isBlank()) "(tylko zdjęcie – rozpoznaj i obsłuż)" else message)
         }
-        val raw = chat(cfg, ASSISTANT_SYSTEM, user, imageBase64, maxTokens = 6000)
+        val raw = chat(cfg, ASSISTANT_SYSTEM, user, imageBase64, maxTokens = 6000, purpose = "assistant_actions")
         return parseAssistant(raw).copy(raw = raw, request = user)
     }
 
@@ -336,7 +359,7 @@ object Ai {
             "Na koniec konkretna propozycja kolejnego kroku z produktów z lodówki z gramaturą, albo co dokupić. Przy planie możesz napisać do 130 słów."
         val user = "Wiadomość użytkownika: $message\n\nWYKONANE ZMIANY:\n" +
             applied.joinToString("\n") { "- $it" } + "\n\nSTAN PO ZMIANACH:\n$stateAfter"
-        return chat(cfg, system, user, maxTokens = 3000).ifBlank { "Gotowe." }
+        return chat(cfg, system, user, maxTokens = 3000, purpose = "assistant_reply").ifBlank { "Gotowe." }
     }
 
     fun parseAssistant(raw: String): AssistantResult {

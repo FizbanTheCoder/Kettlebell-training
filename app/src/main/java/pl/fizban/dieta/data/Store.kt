@@ -53,8 +53,9 @@ object Store {
         pantry.addAll(readPantry())
         catalog.clear()
         catalog.addAll(readCatalog())
-        logFile = java.io.File(ctx.filesDir, "ai_log.json")
-        logCount = readLog().length()
+        logFile = java.io.File(ctx.filesDir, "traffic_log.jsonl")
+        logCount = readLogLines().size
+        log("app_start", JSONObject().put("pantry", pantry.size).put("catalog", catalog.size).put("shop", shop.size))
         nextPantryId = prefs.getInt("nextPantryId", 1)
         chat.clear()
         chat.addAll(readChat())
@@ -72,8 +73,14 @@ object Store {
     fun day(epochDay: Long): DayLog = days[epochDay] ?: DayLog(epochDay)
 
     fun edit(epochDay: Long, change: (DayLog) -> DayLog) {
-        days[epochDay] = change(day(epochDay))
+        val before = day(epochDay)
+        val after = change(before)
+        days[epochDay] = after
         saveDays()
+        val diff = dayDiff(before, after)
+        if (diff.isNotEmpty()) {
+            log("day_edit", JSONObject().put("day", LocalDate.ofEpochDay(epochDay).toString()).put("changes", jsonList(diff)))
+        }
     }
 
     fun addFood(epochDay: Long, f: Food, times: Int = 1) {
@@ -90,6 +97,7 @@ object Store {
     fun removeEntry(epochDay: Long, e: Entry) = edit(epochDay) { d -> d.copy(entries = d.entries.filter { it !== e }) }
 
     fun update(s: Settings) {
+        if (s != settings) log("settings", JSONObject().put("before", settings.toString()).put("after", s.toString()))
         settings = s
         val o = JSONObject()
         o.put("kg", s.bodyKg)
@@ -102,6 +110,10 @@ object Store {
     }
 
     fun updateAi(a: AiSettings) {
+        log(
+            "ai_settings", JSONObject().put("model", a.model).put("host", a.host)
+                .put("key_set", a.key.isNotBlank()).put("prefs", a.prefs)
+        )
         ai = a
         val enc = if (a.key.isBlank()) "" else (try {
             Secret.encrypt(a.key.trim())
@@ -145,6 +157,12 @@ object Store {
         setPantry(r.pantry)
         days[epochDay] = r.day
         saveDays()
+        log(
+            "apply", JSONObject().put("day", LocalDate.ofEpochDay(epochDay).toString())
+                .put("actions", jsonList(actions.map { it.toString() }))
+                .put("applied", jsonList(r.summary))
+                .put("day_changes", jsonList(dayDiff(before, r.day)))
+        )
         return r.summary
     }
 
@@ -159,6 +177,7 @@ object Store {
         undoPantry = null
         undoDay = null
         canUndo = false
+        log("undo", JSONObject().put("day", LocalDate.ofEpochDay(d.epochDay).toString()))
         addChat(ChatMsg(false, "Cofnięto ostatnie zmiany.", System.currentTimeMillis()))
     }
 
@@ -190,7 +209,10 @@ object Store {
         prefs.edit().putString("catalog", arr.toString()).apply()
     }
 
-    fun removeCatalog(c: CatalogItem) = setCatalog(catalog.filter { it !== c })
+    fun removeCatalog(c: CatalogItem) {
+        log("catalog_remove", JSONObject().put("name", c.name))
+        setCatalog(catalog.filter { it !== c })
+    }
 
     private fun readCatalog(): List<CatalogItem> {
         val raw = prefs.getString("catalog", null) ?: return emptyList()
@@ -209,37 +231,68 @@ object Store {
         }
     }
 
-    // ---- AI debug log (last 40 exchanges, stored in a private file) ----
-    private fun readLog(): JSONArray = try {
-        if (logFile.exists()) JSONArray(logFile.readText()) else JSONArray()
+    // ---- Full traffic log: every AI call and every data change, JSON Lines, last LOG_MAX events ----
+    private const val LOG_MAX = 500
+
+    private fun readLogLines(): List<String> = try {
+        if (::logFile.isInitialized && logFile.exists()) logFile.readLines().filter { it.isNotBlank() } else emptyList()
     } catch (e: Exception) {
-        JSONArray()
+        emptyList()
     }
+
+    fun log(type: String, data: JSONObject = JSONObject()) {
+        if (!::logFile.isInitialized) return
+        try {
+            data.put("t", java.time.LocalDateTime.now().toString())
+            data.put("type", type)
+            synchronized(this) {
+                logFile.appendText(data.toString() + "\n")
+                logCount++
+                if (logCount > LOG_MAX + 100) {
+                    val keep = readLogLines().takeLast(LOG_MAX)
+                    logFile.writeText(keep.joinToString("\n", postfix = "\n"))
+                    logCount = keep.size
+                }
+            }
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun jsonList(items: List<String>): JSONArray = JSONArray().also { a -> items.forEach { a.put(it) } }
 
     fun logExchange(
         message: String, hadImage: Boolean, request: String, raw: String,
         actions: List<Action>, applied: List<String>, error: String?,
     ) {
-        try {
-            val arr = readLog()
-            val o = JSONObject()
-                .put("time", java.time.LocalDateTime.now().toString())
-                .put("model", ai.model)
-                .put("message", message)
-                .put("image", hadImage)
-                .put("request", request)
-                .put("raw_response", raw)
-                .put("parsed_actions", JSONArray().also { a -> actions.forEach { a.put(it.toString()) } })
-                .put("applied", JSONArray().also { a -> applied.forEach { a.put(it) } })
-            if (error != null) o.put("error", error)
-            arr.put(o)
-            val trimmed = JSONArray()
-            val from = (arr.length() - 40).coerceAtLeast(0)
-            for (i in from until arr.length()) trimmed.put(arr.get(i))
-            logFile.writeText(trimmed.toString())
-            logCount = trimmed.length()
-        } catch (e: Exception) {
+        val o = JSONObject()
+            .put("model", ai.model)
+            .put("message", message)
+            .put("image", hadImage)
+            .put("request", request)
+            .put("raw_response", raw)
+            .put("parsed_actions", jsonList(actions.map { it.toString() }))
+            .put("applied", jsonList(applied))
+        if (error != null) o.put("error", error)
+        log("assistant_turn", o)
+    }
+
+    /** Human-readable list of what changed in a day. */
+    private fun dayDiff(a: DayLog, b: DayLog): List<String> {
+        val out = mutableListOf<String>()
+        for (e in b.entries) if (a.entries.none { it === e }) out += "+ ${e.name} (B ${e.protein} g, ${e.kcal} kcal, skrobia ${e.starch} g)"
+        for (e in a.entries) if (b.entries.none { it === e }) out += "- ${e.name}"
+        if (a.waterMl != b.waterMl) out += "woda ${a.waterMl} -> ${b.waterMl} ml"
+        if (a.extraVeg != b.extraVeg) out += "warzywa (ręcznie) ${a.extraVeg} -> ${b.extraVeg}"
+        if (a.omega3 != b.omega3) out += "omega-3 ${a.omega3} -> ${b.omega3}"
+        if (a.workout != b.workout) out += "trening ${a.workout} -> ${b.workout}"
+        if (a.weightKg != b.weightKg) out += "waga ${a.weightKg} -> ${b.weightKg}"
+        for (p in b.plan) if (a.plan.none { it.id == p.id }) out += "+ plan ${p.id} ${p.meal}: ${p.name} ${p.qty} ${p.unit}"
+        for (p in a.plan) if (b.plan.none { it.id == p.id }) out += "- plan ${p.id} ${p.name}"
+        for (p in b.plan) {
+            val old = a.plan.firstOrNull { it.id == p.id } ?: continue
+            if (old.done != p.done) out += "plan ${p.id} ${p.name}: ${if (p.done) "zrobione" else "do zrobienia"}"
         }
+        return out
     }
 
     /** Full debug export: log + pantry + catalog + today + settings (API key never included). */
@@ -254,8 +307,17 @@ object Store {
         )
         o.put("pantry", JSONArray(prefs.getString("pantry", "[]") ?: "[]"))
         o.put("catalog", JSONArray(prefs.getString("catalog", "[]") ?: "[]"))
-        o.put("today", Assistant.context(day(today()), settings, pantry.toList(), "export", catalog.toList()))
-        o.put("exchanges", readLog())
+        o.put("shop", JSONArray(prefs.getString("shop", "[]") ?: "[]"))
+        o.put("today", Assistant.context(day(today()), settings, pantry.toList(), "export", catalog.toList(), shop.toList()))
+        val events = JSONArray()
+        for (line in readLogLines()) {
+            try {
+                events.put(JSONObject(line))
+            } catch (e: Exception) {
+                events.put(line)
+            }
+        }
+        o.put("events", events)
         val dir = java.io.File(ctx.cacheDir, "exports").also { it.mkdirs() }
         val f = java.io.File(dir, "dieta-log-${LocalDate.now()}.json")
         f.writeText(o.toString(2))
@@ -264,13 +326,14 @@ object Store {
 
     fun clearLog() {
         try {
-            logFile.writeText("[]")
+            logFile.writeText("")
         } catch (e: Exception) {
         }
         logCount = 0
     }
 
     fun upsertPantry(item: PantryItem) {
+        log("pantry_manual", JSONObject().put("item", item.toString()))
         val list = pantry.toMutableList()
         val idx = list.indexOfFirst { it.id == item.id }
         if (idx >= 0) {
@@ -291,7 +354,10 @@ object Store {
         )
     }
 
-    fun removePantry(id: String) = setPantry(pantry.filter { it.id != id })
+    fun removePantry(id: String) {
+        log("pantry_remove", JSONObject().put("item", pantry.firstOrNull { it.id == id }?.toString() ?: id))
+        setPantry(pantry.filter { it.id != id })
+    }
 
     private fun readPantry(): List<PantryItem> {
         val raw = prefs.getString("pantry", null) ?: return emptyList()
@@ -311,6 +377,7 @@ object Store {
     }
 
     fun addChat(m: ChatMsg) {
+        log(if (m.fromUser) "chat_user" else "chat_assistant", JSONObject().put("text", m.text).put("image", m.hadImage).put("applied", jsonList(m.applied)))
         chat.add(m)
         while (chat.size > 60) chat.removeAt(0)
         val arr = JSONArray()
@@ -324,6 +391,7 @@ object Store {
     }
 
     fun clearChat() {
+        log("chat_clear")
         chat.clear()
         prefs.edit().putString("chat", "[]").apply()
     }
@@ -346,6 +414,7 @@ object Store {
     }
 
     fun setPlanCount(id: String, n: Int) {
+        log("shop_plan_count", JSONObject().put("meal", id).put("count", n))
         planCounts[id] = n.coerceIn(0, 5)
         val o = JSONObject()
         for ((k, v) in planCounts) o.put(k, v)
@@ -353,6 +422,19 @@ object Store {
     }
 
     fun setShop(items: List<ShopItem>) {
+        val before = shop.toList()
+        val changes = mutableListOf<String>()
+        for (i in items) {
+            val old = before.firstOrNull { it.key == i.key && it.checked == i.checked }
+            if (old == null) {
+                val flip = before.firstOrNull { it.key == i.key }
+                changes += if (flip != null) "${i.name}: ${if (i.checked) "kupione" else "do kupienia"}" else "+ ${i.name} ${Shopping.shopQty(i)}"
+            } else if (old.qty != i.qty) {
+                changes += "${i.name}: ${Shopping.shopQty(old)} -> ${Shopping.shopQty(i)}"
+            }
+        }
+        for (o in before) if (items.none { it.key == o.key }) changes += "- ${o.name}"
+        if (changes.isNotEmpty()) log("shop", JSONObject().put("changes", jsonList(changes)))
         shop.clear()
         shop.addAll(items)
         val arr = JSONArray()
