@@ -30,6 +30,7 @@ object Ui {
 enum class Tab(val label: String, val icon: String) {
     TODAY("Dzień", "☀"),
     ADD("Dodaj", "＋"),
+    SHOP("Zakupy", "🛒"),
     HISTORY("Historia", "📈"),
 }
 
@@ -52,6 +53,7 @@ fun App() {
                     when (tab) {
                         Tab.TODAY -> TodayScreen(onAdd = { tab = Tab.ADD })
                         Tab.ADD -> AddScreen(onDone = { tab = Tab.TODAY })
+                        Tab.SHOP -> ShoppingScreen()
                         Tab.HISTORY -> HistoryScreen(onOpenDay = { d ->
                             Ui.day = d
                             tab = Tab.TODAY

@@ -235,6 +235,39 @@ object Ai {
         return chat(cfg, system, "Ostatnie 7 dni:\n$sb", maxTokens = 3000)
     }
 
+    data class AiShop(val items: List<ShopItem>, val menu: String)
+
+    suspend fun shoppingList(cfg: AiSettings, request: String, s: Settings): AiShop {
+        val system = "Jesteś dietetykiem. Układasz krótki jadłospis zgodny z zasadami diety i listę zakupów do niego, po polsku. $RULES " +
+            "Cele dzienne: białko ${s.proteinTarget} g, limit ${s.kcalTarget} kcal, warzywa ${s.vegTarget} porcji, skrobia tylko w dni treningowe do ${s.starchLimit} g. " +
+            "Preferencje: ${cfg.prefs} " +
+            "Odpowiadasz WYŁĄCZNIE poprawnym JSON bez markdown: " +
+            "{\"menu\":\"jadłospis zwykłym tekstem, dzień po dniu, max 90 słów\",\"items\":[{\"name\":\"produkt\",\"qty\":0,\"unit\":\"g|szt|ml|opak\",\"category\":\"Mięso i ryby|Jaja i nabiał|Warzywa|Skrobia|Tłuszcze|Inne\"}]}. " +
+            "Ilości łączne na cały okres, surowe produkty, sensowne do kupienia w polskim sklepie."
+        val raw = chat(cfg, system, request, maxTokens = 5000)
+        val start = raw.indexOf('{')
+        val end = raw.lastIndexOf('}')
+        if (start < 0 || end <= start) throw AiException("Model nie zwrócił listy. Spróbuj opisać plan inaczej.")
+        val o = try {
+            JSONObject(raw.substring(start, end + 1))
+        } catch (e: Exception) {
+            throw AiException("Nie udało się odczytać listy od modelu.")
+        }
+        val arr = o.optJSONArray("items") ?: JSONArray()
+        val items = (0 until arr.length()).mapNotNull { i ->
+            val x = arr.optJSONObject(i) ?: return@mapNotNull null
+            val name = x.optString("name", "").trim()
+            if (name.isEmpty()) null else ShopItem(
+                name = name,
+                qty = x.optDouble("qty", 0.0).coerceAtLeast(0.0),
+                unit = x.optString("unit", "").trim(),
+                cat = Shopping.catFrom(x.optString("category", "")),
+            )
+        }
+        if (items.isEmpty()) throw AiException("Lista od modelu jest pusta.")
+        return AiShop(items, o.optString("menu", ""))
+    }
+
     /** Loads a photo, scales it to max [maxSide] px and returns preview + base64 JPEG. */
     fun loadPhoto(ctx: Context, uri: Uri, maxSide: Int = 1280): Pair<Bitmap, String>? = try {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

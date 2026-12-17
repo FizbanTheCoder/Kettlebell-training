@@ -3,6 +3,7 @@ package pl.fizban.dieta.data
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -22,6 +23,8 @@ object Store {
         private set
     var lastReviewDay by mutableStateOf(0L)
         private set
+    val shop = mutableStateListOf<ShopItem>()
+    val planCounts = mutableStateMapOf<String, Int>()
 
     fun today(): Long = LocalDate.now().toEpochDay()
 
@@ -31,6 +34,15 @@ object Store {
         ai = readAi()
         lastReview = prefs.getString("review", "") ?: ""
         lastReviewDay = prefs.getLong("reviewDay", 0L)
+        shop.clear()
+        shop.addAll(readShop())
+        planCounts.clear()
+        planCounts.putAll(Shopping.defaultCounts)
+        try {
+            val pc = JSONObject(prefs.getString("planCounts", "{}") ?: "{}")
+            for (k in pc.keys()) planCounts[k] = pc.optInt(k, 0)
+        } catch (e: Exception) {
+        }
         days.clear()
         for (d in readDays()) days[d.epochDay] = d
     }
@@ -91,6 +103,56 @@ object Store {
             model = prefs.getString("aiModel", d.model) ?: d.model,
             prefs = prefs.getString("aiPrefs", d.prefs) ?: d.prefs,
         )
+    }
+
+    fun setPlanCount(id: String, n: Int) {
+        planCounts[id] = n.coerceIn(0, 5)
+        val o = JSONObject()
+        for ((k, v) in planCounts) o.put(k, v)
+        prefs.edit().putString("planCounts", o.toString()).apply()
+    }
+
+    fun setShop(items: List<ShopItem>) {
+        shop.clear()
+        shop.addAll(items)
+        val arr = JSONArray()
+        for (i in items) {
+            arr.put(
+                JSONObject().put("n", i.name).put("q", i.qty).put("u", i.unit)
+                    .put("c", i.cat.name).put("x", i.checked)
+            )
+        }
+        prefs.edit().putString("shop", arr.toString()).apply()
+    }
+
+    fun toggleShop(index: Int) {
+        if (index !in shop.indices) return
+        val list = shop.toMutableList()
+        list[index] = list[index].copy(checked = !list[index].checked)
+        setShop(list)
+    }
+
+    private fun readShop(): List<ShopItem> {
+        val raw = prefs.getString("shop", null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                ShopItem(
+                    name = o.optString("n"),
+                    qty = o.optDouble("q", 0.0),
+                    unit = o.optString("u", ""),
+                    cat = try {
+                        ShopCat.valueOf(o.optString("c", "OTHER"))
+                    } catch (e: Exception) {
+                        ShopCat.OTHER
+                    },
+                    checked = o.optBoolean("x", false),
+                )
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
     }
 
     fun saveReview(text: String) {

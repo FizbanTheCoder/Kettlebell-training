@@ -4,6 +4,7 @@ Natywna aplikacja Android (Kotlin + Jetpack Compose) wspierająca dietę z rozdz
 
 - **Dzień** – wynik X/7, seria „czystych” dni, przełącznik „trening tego dnia” (otwiera okno na skrobię po treningu, domyślnie 50 g), liczniki białka, kalorii, skrobi, warzyw i wody, omega-3, waga.
 - **Dodaj** – gotowe posiłki pod zasady (jajecznica ze szpinakiem, indyk mielony z warzywami, indyk z batatem po treningu), produkty białkowe, warzywa, tłuszcze, skrobia i własny wpis. Skrobia w dzień bez treningu lub ponad limit wymaga potwierdzenia.
+- **Zakupy** – lista z planu: za każdym razem wybierasz liczbę dni (bez wartości domyślnej) i ile z nich treningowych, ustawiasz talerze dziennie; składniki sumują się i zaokrąglają do sklepowych ilości. Opcjonalnie jadłospis + lista z AI. Odhaczanie, dopisywanie ręczne, wysyłanie listy jako tekst.
 - **Historia** – ostatnie 7 dni, wykres wagi, lista dni, eksport CSV.
 
 Cele: woda ≈ 0,5 uncji na funt masy ciała (przeliczana po zapisaniu wagi), białko i limit kalorii ustawiane ręcznie (w ustawieniach widać też wartość „książkową” 1 g/funt). Wartości produktów są przybliżone.
