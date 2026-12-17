@@ -35,6 +35,7 @@ object Store {
     /** Snapshot taken before the last assistant changes, for "Cofnij". */
     private var undoPantry: List<PantryItem>? = null
     private var undoDay: DayLog? = null
+    private var undoShop: List<ShopItem>? = null
     var canUndo by mutableStateOf(false)
         private set
 
@@ -130,6 +131,12 @@ object Store {
         val before = day(epochDay)
         val r = Assistant.apply(actions, pantry.toList(), before, nextPantryId, System.currentTimeMillis(), catalog.toList())
         if (r.catalog != catalog.toList()) setCatalog(r.catalog)
+        if (r.shopAdds.isNotEmpty()) {
+            undoShop = shop.toList()
+            setShop(Shopping.merge(shop.toList(), r.shopAdds))
+        } else {
+            undoShop = null
+        }
         if (r.summary.isEmpty()) return emptyList()
         undoPantry = pantry.toList()
         undoDay = before
@@ -147,6 +154,8 @@ object Store {
         setPantry(p)
         days[d.epochDay] = d
         saveDays()
+        undoShop?.let { setShop(it) }
+        undoShop = null
         undoPantry = null
         undoDay = null
         canUndo = false
@@ -431,6 +440,8 @@ object Store {
                 eo.put("v", e.veg)
                 eo.put("f", e.fat)
                 eo.put("t", e.atMs)
+                if (e.pantryId != null) eo.put("pid", e.pantryId)
+                if (e.qty > 0) eo.put("q", e.qty)
                 ea.put(eo)
             }
             o.put("entries", ea)
@@ -452,7 +463,8 @@ object Store {
                         val e = ea.getJSONObject(j)
                         Entry(
                             e.optString("n"), e.optInt("p"), e.optInt("k"), e.optInt("s"),
-                            e.optInt("v"), e.optBoolean("f"), e.optLong("t")
+                            e.optInt("v"), e.optBoolean("f"), e.optLong("t"),
+                            if (e.has("pid")) e.optString("pid") else null, e.optDouble("q", 0.0)
                         )
                     },
                     waterMl = o.optInt("water", 0),

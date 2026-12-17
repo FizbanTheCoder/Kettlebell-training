@@ -285,6 +285,9 @@ object Ai {
             "Gdy napisze, że kupił kilka rzeczy i pyta czego użyć - dodaj je do lodówki i ułóż z nich posiłki na dziś pod brakujące cele. " +
             "Gdy tylko kupił - NIE dodawaj eat. Gdy pyta lub planuje - bez akcji, tylko odpowiedź. Woda -> water (ml), trening -> workout, tran/omega-3 -> omega3. " +
             "Gdy coś zużył lub wyrzucił bez jedzenia -> pantry_set z nową ilością (0 usuwa). " +
+            "Gdy chce cofnąć/usunąć zapisane jedzenie lub wyzerować licznik -> remove_eaten z match = fragment nazwy pozycji z listy \"Posiłki dziś\" albo \"*\" dla wszystkich. " +
+            "Gdy chce coś dopisać do listy zakupów -> shop_add. " +
+            "MASZ TYLKO TE AKCJE. Nie obiecuj ani nie twierdź, że zrobiłeś coś, na co nie ma akcji - powiedz wprost, że tego nie potrafisz. " +
             "ODPOWIEDŹ (reply): najpierw jednym zdaniem co zrobiłeś, potem stan po tej wiadomości liczbami (białko, kcal do limitu, skrobia względem zasady, warzywa, woda) - policz uwzględniając swoje akcje, " +
             "potem konkretna propozycja kolejnego posiłku Z PRODUKTÓW Z LODÓWKI z gramaturą, tak żeby domknąć cele i nie przekroczyć limitu. Jeśli czegoś brakuje w lodówce, powiedz co dokupić. " +
             "Max 90 słów, zwykły tekst bez markdown. " +
@@ -292,6 +295,8 @@ object Ai {
             "{\"type\":\"pantry_add\",\"name\":\"\",\"qty\":0,\"unit\":\"g|szt\",\"protein\":0,\"kcal\":0,\"carbs\":0,\"fat\":0,\"starchy\":false,\"veg\":false,\"source\":\"etykieta|szacunek\"}," +
             "{\"type\":\"eat\",\"pantry_id\":\"p1|null\",\"name\":\"\",\"qty\":0,\"unit\":\"g|szt\",\"protein\":0,\"kcal\":0,\"starch\":0,\"veg\":0,\"fat\":false}," +
             "{\"type\":\"pantry_set\",\"pantry_id\":\"p1\",\"qty\":0}," +
+            "{\"type\":\"remove_eaten\",\"match\":\"jajka|*\"}," +
+            "{\"type\":\"shop_add\",\"name\":\"\",\"qty\":0,\"unit\":\"g|szt|ml|opak\",\"category\":\"Mięso i ryby|Jaja i nabiał|Warzywa|Skrobia|Tłuszcze|Inne\"}," +
             "{\"type\":\"water\",\"ml\":0},{\"type\":\"workout\",\"value\":true},{\"type\":\"omega3\",\"value\":true}]}. " +
             RULES
 
@@ -311,6 +316,21 @@ object Ai {
         }
         val raw = chat(cfg, ASSISTANT_SYSTEM, user, imageBase64, maxTokens = 6000)
         return parseAssistant(raw).copy(raw = raw, request = user)
+    }
+
+    /**
+     * Second step: the app has already applied the actions. The model writes the reply from the
+     * REAL list of changes and the REAL state after them, so it cannot claim things that did not happen.
+     */
+    suspend fun assistantReply(cfg: AiSettings, message: String, applied: List<String>, stateAfter: String): String {
+        val system = "Jesteś asystentem diety. Piszesz odpowiedź po polsku, zwykły tekst bez markdown, max 90 słów. $RULES " +
+            "Aplikacja JUŻ wykonała zmiany - masz ich listę. Opisz w jednym zdaniu TYLKO to, co jest na liście wykonanych zmian. " +
+            "Jeśli użytkownik prosił o coś, czego nie ma na liście, powiedz wprost, że tego nie zrobiono. " +
+            "Potem stan dnia liczbami DOKŁADNIE ze STANU PO ZMIANACH (nie licz sam od nowa): białko, kcal do limitu, skrobia względem zasady, warzywa, woda. " +
+            "Na koniec konkretna propozycja kolejnego kroku z produktów z lodówki z gramaturą, albo co dokupić."
+        val user = "Wiadomość użytkownika: $message\n\nWYKONANE ZMIANY:\n" +
+            applied.joinToString("\n") { "- $it" } + "\n\nSTAN PO ZMIANACH:\n$stateAfter"
+        return chat(cfg, system, user, maxTokens = 3000).ifBlank { "Gotowe." }
     }
 
     fun parseAssistant(raw: String): AssistantResult {
@@ -342,6 +362,10 @@ object Ai {
                 )
                 "pantry_set" -> if (pid != null) actions += Action.PantrySet(pid, a.optDouble("qty", 0.0))
                 "pantry_remove" -> if (pid != null) actions += Action.PantryRemove(pid)
+                "remove_eaten" -> actions += Action.RemoveEaten(a.optString("match", "*"))
+                "shop_add" -> actions += Action.ShopAdd(
+                    a.optString("name"), a.optDouble("qty", 0.0), a.optString("unit", ""), a.optString("category", "")
+                )
                 "water" -> actions += Action.Water(a.optDouble("ml", 0.0).toInt())
                 "workout" -> actions += Action.Workout(a.optBoolean("value", true))
                 "omega3" -> actions += Action.Omega3(a.optBoolean("value", true))

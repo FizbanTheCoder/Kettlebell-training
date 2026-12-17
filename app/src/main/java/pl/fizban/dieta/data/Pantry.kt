@@ -58,6 +58,9 @@ sealed class Action {
         val protein: Int, val kcal: Int, val starch: Int, val veg: Int, val fat: Boolean,
     ) : Action()
 
+    /** Removes eaten entries from today whose name contains [match] ("*" = all); fridge items are given back. */
+    data class RemoveEaten(val match: String) : Action()
+    data class ShopAdd(val name: String, val qty: Double, val unit: String, val category: String) : Action()
     data class Water(val ml: Int) : Action()
     data class Workout(val value: Boolean) : Action()
     data class Omega3(val value: Boolean) : Action()
@@ -69,6 +72,7 @@ data class ApplyResult(
     val summary: List<String>,
     val nextId: Int,
     val catalog: List<CatalogItem>,
+    val shopAdds: List<ShopItem> = emptyList(),
 )
 
 object Assistant {
@@ -98,6 +102,7 @@ object Assistant {
         var d = day
         var id = nextId
         val out = mutableListOf<String>()
+        val shopAdds = mutableListOf<ShopItem>()
         for (a in actions) {
             when (a) {
                 is Action.PantryAdd -> {
@@ -173,6 +178,8 @@ object Assistant {
                             veg = vegPortions,
                             fat = it.fat * f >= 5.0,
                             atMs = nowMs + out.size,
+                            pantryId = it.id,
+                            qty = a.qty,
                         )
                         val left = (it.qty - a.qty).coerceAtLeast(0.0)
                         p[idx] = it.copy(qty = left)
@@ -195,6 +202,32 @@ object Assistant {
                     }
                     d = d.copy(entries = d.entries + entry)
                 }
+                is Action.RemoveEaten -> {
+                    val m = norm(a.match)
+                    val all = m.isEmpty() || m == "*" || m == "wszystko"
+                    val removed = d.entries.filter { all || norm(it.name).contains(m) }
+                    if (removed.isEmpty()) {
+                        out += "Nie znaleziono w dzisiejszych posiłkach: ${a.match}"
+                        continue
+                    }
+                    d = d.copy(entries = d.entries.filter { e -> removed.none { it === e } })
+                    for (e in removed) {
+                        val idx = if (e.pantryId == null) -1 else p.indexOfFirst { it.id == e.pantryId }
+                        if (idx >= 0 && e.qty > 0) {
+                            p[idx] = p[idx].copy(qty = p[idx].qty + e.qty)
+                            out += "Usunięto z dnia: ${e.name} (wróciło do lodówki)"
+                        } else {
+                            out += "Usunięto z dnia: ${e.name}"
+                        }
+                    }
+                }
+                is Action.ShopAdd -> {
+                    if (a.name.isBlank()) continue
+                    val item = ShopItem(a.name.trim(), a.qty.coerceAtLeast(0.0), a.unit.trim(), Shopping.catFrom(a.category))
+                    shopAdds += item
+                    val q = Shopping.shopQty(item)
+                    out += "Zakupy: ${item.name}" + if (q.isBlank()) "" else " – $q"
+                }
                 is Action.Water -> {
                     if (a.ml == 0) continue
                     d = d.copy(waterMl = (d.waterMl + a.ml).coerceAtLeast(0))
@@ -210,7 +243,7 @@ object Assistant {
                 }
             }
         }
-        return ApplyResult(p, d, out, id, catalog)
+        return ApplyResult(p, d, out, id, catalog, shopAdds)
     }
 
     /** State description sent to the model with every message. */
@@ -220,6 +253,7 @@ object Assistant {
         pantry: List<PantryItem>,
         time: String,
         catalog: List<CatalogItem> = emptyList(),
+        shop: List<ShopItem> = emptyList(),
     ): String {
         val water = Rules.waterTargetMl(s.bodyKg)
         val sb = StringBuilder()
@@ -244,6 +278,12 @@ object Assistant {
                 if (it.veg) sb.append(" | warzywo")
                 sb.append('\n')
             }
+        }
+        val toBuy = shop.filter { !it.checked }
+        if (toBuy.isNotEmpty()) {
+            sb.append("Lista zakupów (do kupienia): ")
+                .append(toBuy.joinToString("; ") { it.name + Shopping.shopQty(it).let { q -> if (q.isBlank()) "" else " $q" } })
+                .append('\n')
         }
         val known = catalog.sortedByDescending { it.updatedMs }.take(60)
         if (known.isNotEmpty()) {

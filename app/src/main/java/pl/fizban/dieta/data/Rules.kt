@@ -36,6 +36,9 @@ data class Entry(
     val veg: Int,
     val fat: Boolean,
     val atMs: Long,
+    /** Set when the food came from the fridge, so removing the entry can give it back. */
+    val pantryId: String? = null,
+    val qty: Double = 0.0,
 )
 
 data class DayLog(
