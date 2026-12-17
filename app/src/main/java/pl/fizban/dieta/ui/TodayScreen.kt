@@ -468,7 +468,7 @@ fun SettingsDialog(onDismiss: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 Text("LOG DLA ROZWOJU APLIKACJI", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    "Zdarzeń w logu: ${Store.logCount} (ostatnie 500). Log zawiera każde zapytanie do AI z pełną treścią i odpowiedzią, czas i błędy, oraz każdą zmianę danych (dzień, plan, lodówka, zakupy, ustawienia) – także ręczną. Eksport dodaje stan lodówki, katalogu i zakupów. Bez klucza API i bez samych zdjęć.",
+                    "Zdarzeń w logu: ${Store.logCount} (ostatnie 2000, kilka dni używania). Log zawiera każde zapytanie do AI z pełną treścią i odpowiedzią, czas i błędy, oraz każdą zmianę danych (dzień, plan, lodówka, zakupy, ustawienia) – także ręczną. Eksport dodaje stan lodówki, katalogu i zakupów. Bez klucza API i bez samych zdjęć.",
                     color = Muted,
                     fontSize = 12.sp
                 )

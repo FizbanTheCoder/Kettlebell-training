@@ -243,7 +243,7 @@ object Store {
     }
 
     // ---- Full traffic log: every AI call and every data change, JSON Lines, last LOG_MAX events ----
-    private const val LOG_MAX = 500
+    private const val LOG_MAX = 2000
 
     private fun readLogLines(): List<String> = try {
         if (::logFile.isInitialized && logFile.exists()) logFile.readLines().filter { it.isNotBlank() } else emptyList()
@@ -259,7 +259,7 @@ object Store {
             synchronized(this) {
                 logFile.appendText(data.toString() + "\n")
                 logCount++
-                if (logCount > LOG_MAX + 100) {
+                if (logCount > LOG_MAX + 200) {
                     val keep = readLogLines().takeLast(LOG_MAX)
                     logFile.writeText(keep.joinToString("\n", postfix = "\n"))
                     logCount = keep.size
@@ -331,7 +331,7 @@ object Store {
         o.put("events", events)
         val dir = java.io.File(ctx.cacheDir, "exports").also { it.mkdirs() }
         val f = java.io.File(dir, "dieta-log-${LocalDate.now()}.json")
-        f.writeText(o.toString(2))
+        f.writeText(o.toString())
         return f
     }
 

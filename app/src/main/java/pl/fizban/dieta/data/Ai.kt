@@ -85,6 +85,9 @@ object Secret {
 }
 
 object Ai {
+    /** Last system prompt written to the log per purpose – identical prompts are not repeated (keeps the log small). */
+    private val loggedSystem = HashMap<String, Int>()
+
     private val thinkTags = Regex("(?s)<think>.*?</think>")
 
     /** OpenAI-compatible chat completion (MiniMax: POST {host}/v1/chat/completions). */
@@ -162,7 +165,11 @@ object Ai {
                 .put("model", cfg.model)
                 .put("host", cfg.host)
                 .put("max_tokens", maxTokens)
-                .put("system", system)
+                .put(
+                    "system",
+                    if (loggedSystem[purpose] == system.hashCode()) "(bez zmian – pełna treść wyżej w logu)"
+                    else system.also { loggedSystem[purpose] = it.hashCode() }
+                )
                 .put("user", user)
                 .put("image", imageBase64 != null)
                 .put("image_kb", (imageBase64?.length ?: 0) * 3 / 4 / 1024)
