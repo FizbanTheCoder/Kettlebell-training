@@ -195,6 +195,8 @@ fun AssistantScreen(onOpenSettings: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (Store.canUndo) QuickChip("↶ Cofnij") { Store.undoAssistant() }
+            QuickChip("🛒 W sklepie: kupić to?") { send(text.trim().ifBlank { "Jestem w sklepie. Czy kupić ten produkt pod moją dietę i ile?" }) }
+            QuickChip("Kupiłem – czego użyć?") { send(text.trim().ifBlank { "Kupiłem produkty ze zdjęcia. Dodaj je do lodówki i powiedz, co z nich dziś zrobić." }) }
             QuickChip("Czego mi brakuje?") { send("Czego mi dziś brakuje i co mam za dużo?") }
             QuickChip("Co zjeść teraz?") { send("Co mam teraz zjeść z lodówki, żeby domknąć cele? Podaj gramaturę.") }
             QuickChip("+500 ml wody") { send("Wypiłem 500 ml wody.") }

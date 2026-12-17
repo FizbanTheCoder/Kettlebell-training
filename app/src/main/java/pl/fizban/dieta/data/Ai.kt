@@ -281,6 +281,8 @@ object Ai {
             "starchy=true dla pieczywa, ziemniaków, batatów, ryżu, makaronu, kasz, płatków, owoców, słodyczy; veg=true dla warzyw nieskrobiowych. " +
             "Gdy zjadł -> eat. Jeśli produkt jest w lodówce, podaj jego pantry_id (dopasuj po znaczeniu, nazwy mogą się różnić, np. \"indyk\" = \"Indyk mielony z udźca\") i ilość w jednostce produktu z lodówki; " +
             "aplikacja sama policzy wartości z etykiety i odejmie z lodówki. Jeśli produktu nie ma w lodówce, pantry_id=null i podaj własny szacunek protein/kcal/starch(g)/veg(porcje 150 g)/fat. " +
+            "Gdy jest W SKLEPIE i pyta, czy coś kupić (często zdjęcie produktu na półce lub etykiety) - NIE dodawaj do lodówki; oceń produkt względem zasad (białko na 100 g, skrobia, cukier, tłuszcze), powiedz kupić/nie kupić i ile, ewentualnie lepszą alternatywę. " +
+            "Gdy napisze, że kupił kilka rzeczy i pyta czego użyć - dodaj je do lodówki i ułóż z nich posiłki na dziś pod brakujące cele. " +
             "Gdy tylko kupił - NIE dodawaj eat. Gdy pyta lub planuje - bez akcji, tylko odpowiedź. Woda -> water (ml), trening -> workout, tran/omega-3 -> omega3. " +
             "Gdy coś zużył lub wyrzucił bez jedzenia -> pantry_set z nową ilością (0 usuwa). " +
             "ODPOWIEDŹ (reply): najpierw jednym zdaniem co zrobiłeś, potem stan po tej wiadomości liczbami (białko, kcal do limitu, skrobia względem zasady, warzywa, woda) - policz uwzględniając swoje akcje, " +
