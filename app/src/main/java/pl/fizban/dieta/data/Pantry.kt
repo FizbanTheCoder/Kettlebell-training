@@ -22,6 +22,20 @@ data class PantryItem(
     fun factor(amount: Double): Double = if (unit == "szt") amount else amount / 100.0
 }
 
+/** Remembered product data (kept forever, independent of what is in the fridge). */
+data class CatalogItem(
+    val name: String,
+    val unit: String,
+    val protein: Double,
+    val kcal: Double,
+    val carbs: Double,
+    val fat: Double,
+    val starchy: Boolean,
+    val veg: Boolean,
+    val source: String,
+    val updatedMs: Long,
+)
+
 data class ChatMsg(
     val fromUser: Boolean,
     val text: String,
@@ -49,16 +63,37 @@ sealed class Action {
     data class Omega3(val value: Boolean) : Action()
 }
 
-data class ApplyResult(val pantry: List<PantryItem>, val day: DayLog, val summary: List<String>, val nextId: Int)
+data class ApplyResult(
+    val pantry: List<PantryItem>,
+    val day: DayLog,
+    val summary: List<String>,
+    val nextId: Int,
+    val catalog: List<CatalogItem>,
+)
 
 object Assistant {
     private fun fmtQty(q: Double, unit: String): String =
         if (unit == "szt") "${q.roundToInt()} szt." else "${q.roundToInt()} g"
 
-    private fun norm(s: String) = s.trim().lowercase()
+    fun norm(s: String) = s.trim().lowercase()
+
+    /** Adds or replaces a catalog entry (same name + unit). */
+    fun upsertCatalog(catalog: List<CatalogItem>, c: CatalogItem): List<CatalogItem> {
+        val out = catalog.filterNot { norm(it.name) == norm(c.name) && it.unit == c.unit }.toMutableList()
+        out.add(c)
+        return out
+    }
 
     /** Applies AI actions deterministically. Values for pantry products come from the pantry (label), not the model. */
-    fun apply(actions: List<Action>, pantry: List<PantryItem>, day: DayLog, nextId: Int, nowMs: Long): ApplyResult {
+    fun apply(
+        actions: List<Action>,
+        pantry: List<PantryItem>,
+        day: DayLog,
+        nextId: Int,
+        nowMs: Long,
+        catalogIn: List<CatalogItem> = emptyList(),
+    ): ApplyResult {
+        var catalog = catalogIn
         val p = pantry.toMutableList()
         var d = day
         var id = nextId
@@ -68,22 +103,40 @@ object Assistant {
                 is Action.PantryAdd -> {
                     if (a.name.isBlank() || a.qty < 0) continue
                     val unit = if (a.unit == "szt") "szt" else "g"
-                    val idx = p.indexOfFirst { norm(it.name) == norm(a.name) && it.unit == unit }
+                    val fromLabel = a.source == "etykieta"
+                    val known = catalog.firstOrNull { norm(it.name) == norm(a.name) && it.unit == unit }
+                    val name = known?.name ?: a.name.trim()
+                    // Known product and no new label photo -> trust remembered data, never a fresh guess.
+                    val useKnown = known != null && !fromLabel
+                    val pr = if (useKnown) known!!.protein else a.protein
+                    val kc = if (useKnown) known!!.kcal else a.kcal
+                    val cb = if (useKnown) known!!.carbs else a.carbs
+                    val ft = if (useKnown) known!!.fat else a.fat
+                    val st = if (useKnown) known!!.starchy else a.starchy
+                    val vg = if (useKnown) known!!.veg else a.veg
+                    val src = if (useKnown) known!!.source else a.source
+                    if (!useKnown && (known == null || fromLabel || known.source != "etykieta")) {
+                        catalog = upsertCatalog(catalog, CatalogItem(name, unit, pr, kc, cb, ft, st, vg, src, nowMs))
+                    }
+                    val tag = when {
+                        useKnown -> "dane zapamiętane"
+                        fromLabel -> "z etykiety, zapamiętane"
+                        else -> "szacunek"
+                    }
+                    val idx = p.indexOfFirst { norm(it.name) == norm(name) && it.unit == unit }
                     if (idx >= 0) {
                         val old = p[idx]
-                        p[idx] = old.copy(
+                        val keepOld = old.source == "etykieta" && !fromLabel
+                        p[idx] = if (keepOld) old.copy(qty = old.qty + a.qty) else old.copy(
                             qty = old.qty + a.qty,
-                            protein = a.protein, kcal = a.kcal, carbs = a.carbs, fat = a.fat,
-                            starchy = a.starchy, veg = a.veg, source = a.source,
+                            protein = pr, kcal = kc, carbs = cb, fat = ft,
+                            starchy = st, veg = vg, source = src,
                         )
-                        out += "Lodówka: ${old.name} +${fmtQty(a.qty, unit)}"
+                        out += "Lodówka: ${old.name} +${fmtQty(a.qty, unit)} ($tag)"
                     } else {
-                        p += PantryItem(
-                            "p$id", a.name.trim(), a.qty, unit, a.protein, a.kcal, a.carbs, a.fat,
-                            a.starchy, a.veg, a.source
-                        )
+                        p += PantryItem("p$id", name, a.qty, unit, pr, kc, cb, ft, st, vg, src)
                         id++
-                        out += "Lodówka: dodano ${a.name.trim()} (${fmtQty(a.qty, unit)}, ${a.source})"
+                        out += "Lodówka: dodano $name (${fmtQty(a.qty, unit)}, $tag)"
                     }
                 }
                 is Action.PantrySet -> {
@@ -157,11 +210,17 @@ object Assistant {
                 }
             }
         }
-        return ApplyResult(p, d, out, id)
+        return ApplyResult(p, d, out, id, catalog)
     }
 
     /** State description sent to the model with every message. */
-    fun context(day: DayLog, s: Settings, pantry: List<PantryItem>, time: String): String {
+    fun context(
+        day: DayLog,
+        s: Settings,
+        pantry: List<PantryItem>,
+        time: String,
+        catalog: List<CatalogItem> = emptyList(),
+    ): String {
         val water = Rules.waterTargetMl(s.bodyKg)
         val sb = StringBuilder()
         sb.append("Godzina: $time\n")
@@ -183,6 +242,15 @@ object Assistant {
                 sb.append("${it.id} | ${it.name} | ${fmtQty(it.qty, it.unit)} | na ${it.perLabel}: B ${fmt1(it.protein)}, ${fmt1(it.kcal)} kcal, W ${fmt1(it.carbs)}, T ${fmt1(it.fat)}")
                 if (it.starchy) sb.append(" | skrobia")
                 if (it.veg) sb.append(" | warzywo")
+                sb.append('\n')
+            }
+        }
+        val known = catalog.sortedByDescending { it.updatedMs }.take(60)
+        if (known.isNotEmpty()) {
+            sb.append("ZNANE PRODUKTY (już kupowane – używaj DOKŁADNIE tych nazw; wartości ma aplikacja):\n")
+            for (c in known) {
+                sb.append("- ${c.name} [${c.unit}] B ${fmt1(c.protein)}, ${fmt1(c.kcal)} kcal")
+                if (c.source == "etykieta") sb.append(" (z etykiety)")
                 sb.append('\n')
             }
         }

@@ -26,6 +26,10 @@ object Store {
     val shop = mutableStateListOf<ShopItem>()
     val planCounts = mutableStateMapOf<String, Int>()
     val pantry = mutableStateListOf<PantryItem>()
+    val catalog = mutableStateListOf<CatalogItem>()
+    private lateinit var logFile: java.io.File
+    var logCount by mutableStateOf(0)
+        private set
     val chat = mutableStateListOf<ChatMsg>()
     private var nextPantryId = 1
     /** Snapshot taken before the last assistant changes, for "Cofnij". */
@@ -46,6 +50,10 @@ object Store {
         shop.addAll(readShop())
         pantry.clear()
         pantry.addAll(readPantry())
+        catalog.clear()
+        catalog.addAll(readCatalog())
+        logFile = java.io.File(ctx.filesDir, "ai_log.json")
+        logCount = readLog().length()
         nextPantryId = prefs.getInt("nextPantryId", 1)
         chat.clear()
         chat.addAll(readChat())
@@ -120,7 +128,8 @@ object Store {
 
     fun applyAssistant(actions: List<Action>, epochDay: Long): List<String> {
         val before = day(epochDay)
-        val r = Assistant.apply(actions, pantry.toList(), before, nextPantryId, System.currentTimeMillis())
+        val r = Assistant.apply(actions, pantry.toList(), before, nextPantryId, System.currentTimeMillis(), catalog.toList())
+        if (r.catalog != catalog.toList()) setCatalog(r.catalog)
         if (r.summary.isEmpty()) return emptyList()
         undoPantry = pantry.toList()
         undoDay = before
@@ -158,6 +167,100 @@ object Store {
         prefs.edit().putString("pantry", arr.toString()).putInt("nextPantryId", nextPantryId).apply()
     }
 
+    fun setCatalog(items: List<CatalogItem>) {
+        catalog.clear()
+        catalog.addAll(items)
+        val arr = JSONArray()
+        for (c in items) {
+            arr.put(
+                JSONObject().put("n", c.name).put("u", c.unit).put("p", c.protein).put("k", c.kcal)
+                    .put("c", c.carbs).put("f", c.fat).put("s", c.starchy).put("v", c.veg)
+                    .put("src", c.source).put("t", c.updatedMs)
+            )
+        }
+        prefs.edit().putString("catalog", arr.toString()).apply()
+    }
+
+    fun removeCatalog(c: CatalogItem) = setCatalog(catalog.filter { it !== c })
+
+    private fun readCatalog(): List<CatalogItem> {
+        val raw = prefs.getString("catalog", null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                CatalogItem(
+                    o.optString("n"), o.optString("u", "g"), o.optDouble("p", 0.0), o.optDouble("k", 0.0),
+                    o.optDouble("c", 0.0), o.optDouble("f", 0.0), o.optBoolean("s", false), o.optBoolean("v", false),
+                    o.optString("src", "szacunek"), o.optLong("t", 0L)
+                )
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    // ---- AI debug log (last 40 exchanges, stored in a private file) ----
+    private fun readLog(): JSONArray = try {
+        if (logFile.exists()) JSONArray(logFile.readText()) else JSONArray()
+    } catch (e: Exception) {
+        JSONArray()
+    }
+
+    fun logExchange(
+        message: String, hadImage: Boolean, request: String, raw: String,
+        actions: List<Action>, applied: List<String>, error: String?,
+    ) {
+        try {
+            val arr = readLog()
+            val o = JSONObject()
+                .put("time", java.time.LocalDateTime.now().toString())
+                .put("model", ai.model)
+                .put("message", message)
+                .put("image", hadImage)
+                .put("request", request)
+                .put("raw_response", raw)
+                .put("parsed_actions", JSONArray().also { a -> actions.forEach { a.put(it.toString()) } })
+                .put("applied", JSONArray().also { a -> applied.forEach { a.put(it) } })
+            if (error != null) o.put("error", error)
+            arr.put(o)
+            val trimmed = JSONArray()
+            val from = (arr.length() - 40).coerceAtLeast(0)
+            for (i in from until arr.length()) trimmed.put(arr.get(i))
+            logFile.writeText(trimmed.toString())
+            logCount = trimmed.length()
+        } catch (e: Exception) {
+        }
+    }
+
+    /** Full debug export: log + pantry + catalog + today + settings (API key never included). */
+    fun exportLogFile(ctx: Context): java.io.File {
+        val o = JSONObject()
+        o.put("app", "Dieta 7 krokow")
+        o.put("exported", java.time.LocalDateTime.now().toString())
+        o.put(
+            "settings", JSONObject().put("bodyKg", settings.bodyKg).put("protein", settings.proteinTarget)
+                .put("kcal", settings.kcalTarget).put("veg", settings.vegTarget).put("starch", settings.starchLimit)
+                .put("model", ai.model).put("host", ai.host)
+        )
+        o.put("pantry", JSONArray(prefs.getString("pantry", "[]") ?: "[]"))
+        o.put("catalog", JSONArray(prefs.getString("catalog", "[]") ?: "[]"))
+        o.put("today", Assistant.context(day(today()), settings, pantry.toList(), "export", catalog.toList()))
+        o.put("exchanges", readLog())
+        val dir = java.io.File(ctx.cacheDir, "exports").also { it.mkdirs() }
+        val f = java.io.File(dir, "dieta-log-${LocalDate.now()}.json")
+        f.writeText(o.toString(2))
+        return f
+    }
+
+    fun clearLog() {
+        try {
+            logFile.writeText("[]")
+        } catch (e: Exception) {
+        }
+        logCount = 0
+    }
+
     fun upsertPantry(item: PantryItem) {
         val list = pantry.toMutableList()
         val idx = list.indexOfFirst { it.id == item.id }
@@ -168,6 +271,15 @@ object Store {
             nextPantryId++
         }
         setPantry(list)
+        setCatalog(
+            Assistant.upsertCatalog(
+                catalog.toList(),
+                CatalogItem(
+                    item.name, item.unit, item.protein, item.kcal, item.carbs, item.fat,
+                    item.starchy, item.veg, item.source, System.currentTimeMillis()
+                )
+            )
+        )
     }
 
     fun removePantry(id: String) = setPantry(pantry.filter { it.id != id })

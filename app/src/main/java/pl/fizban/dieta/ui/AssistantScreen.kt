@@ -110,13 +110,16 @@ fun AssistantScreen(onOpenSettings: () -> Unit) {
             try {
                 val state = Assistant.context(
                     Store.day(today), Store.settings, Store.pantry.toList(),
-                    LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+                    LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm")),
+                    Store.catalog.toList()
                 )
                 val r = Ai.assistant(Store.ai, history, msg, img, state)
                 val applied = Store.applyAssistant(r.actions, today)
                 Store.addChat(ChatMsg(false, r.reply, System.currentTimeMillis(), applied = applied))
+                Store.logExchange(msg, img != null, r.request, r.raw, r.actions, applied, null)
             } catch (e: Exception) {
                 Store.addChat(ChatMsg(false, "⚠ ${e.message ?: "Błąd"}", System.currentTimeMillis()))
+                Store.logExchange(msg, img != null, "", "", emptyList(), emptyList(), e.message ?: e.javaClass.simpleName)
             } finally {
                 busy = false
             }

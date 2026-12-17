@@ -40,6 +40,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
+import android.content.Intent
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
 import pl.fizban.dieta.data.Ai
 import pl.fizban.dieta.data.AiSettings
 import androidx.compose.ui.text.style.TextAlign
@@ -332,6 +335,7 @@ fun SettingsDialog(onDismiss: () -> Unit) {
     var showKey by remember { mutableStateOf(false) }
     var testMsg by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
     val kgVal = kg.replace(',', '.').toDoubleOrNull() ?: s.bodyKg
 
     AlertDialog(
@@ -407,6 +411,31 @@ fun SettingsDialog(onDismiss: () -> Unit) {
                     }
                 }, modifier = Modifier.fillMaxWidth()) { Text("Test połączenia") }
                 if (testMsg.isNotBlank()) Text(testMsg, fontSize = 12.sp, color = if (testMsg.startsWith("Połączenie OK")) Accent else Muted)
+                Spacer(Modifier.height(8.dp))
+                Text("LOG DLA ROZWOJU APLIKACJI", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "Zapisanych rozmów z AI: ${Store.logCount} (ostatnie 40). Eksport zawiera wiadomości, odpowiedzi modelu, akcje, lodówkę i katalog – bez klucza API.",
+                    color = Muted,
+                    fontSize = 12.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        try {
+                            val f = Store.exportLogFile(ctx)
+                            val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
+                            val send = Intent(Intent.ACTION_SEND).apply {
+                                type = "application/json"
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                putExtra(Intent.EXTRA_SUBJECT, f.name)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            ctx.startActivity(Intent.createChooser(send, "Eksport logu"))
+                        } catch (e: Exception) {
+                            testMsg = "Eksport nieudany: ${e.message}"
+                        }
+                    }, modifier = Modifier.weight(1f)) { Text("Eksportuj log") }
+                    OutlinedButton(onClick = { Store.clearLog() }, modifier = Modifier.weight(1f)) { Text("Wyczyść log") }
+                }
             }
         },
         confirmButton = {

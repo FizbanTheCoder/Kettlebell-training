@@ -269,13 +269,13 @@ object Ai {
         return AiShop(items, o.optString("menu", ""))
     }
 
-    data class AssistantResult(val reply: String, val actions: List<Action>)
+    data class AssistantResult(val reply: String, val actions: List<Action>, val raw: String = "", val request: String = "")
 
     private const val ASSISTANT_SYSTEM =
         "Jesteś asystentem diety w aplikacji \"Dieta 7 kroków\". Mówisz po polsku, krótko i konkretnie. " +
             "Użytkownik pisze, dyktuje albo przysyła zdjęcie: produktu, etykiety z tabelą wartości odżywczych, paragonu albo talerza. " +
             "Twoje zadania: 1) prowadzić LODÓWKĘ (co ma w domu i ile), 2) zapisywać co zjadł, 3) po każdej wiadomości powiedzieć, czego mu dziś brakuje, a czego jest za dużo, i zaproponować następny krok. " +
-            "ZASADY: Gdy kupił / ma produkt -> pantry_add. Ze zdjęcia etykiety odczytaj wartości NA 100 g (jeśli tabela jest na porcję, przelicz na 100 g) i wagę opakowania; source=\"etykieta\". " +
+            "ZASADY: Gdy kupił / ma produkt -> pantry_add. Jeśli produkt jest na liście ZNANE PRODUKTY, użyj DOKŁADNIE tej nazwy (aplikacja weźmie zapamiętane wartości) i nie zgaduj wartości od nowa; source=\"etykieta\" daj tylko, gdy na TYM zdjęciu widać tabelę. Ze zdjęcia etykiety odczytaj wartości NA 100 g (jeśli tabela jest na porcję, przelicz na 100 g) i wagę opakowania; source=\"etykieta\". " +
             "Bez etykiety użyj typowych wartości, source=\"szacunek\". Jajka i inne sztukowe: unit=\"szt\" i wartości na 1 sztukę. " +
             "Gdy nie podał ilości, przyjmij wagę opakowania ze zdjęcia albo typowe opakowanie i powiedz to w odpowiedzi. " +
             "starchy=true dla pieczywa, ziemniaków, batatów, ryżu, makaronu, kasz, płatków, owoców, słodyczy; veg=true dla warzyw nieskrobiowych. " +
@@ -310,7 +310,7 @@ object Ai {
             append(if (message.isBlank()) "(tylko zdjęcie – rozpoznaj i obsłuż)" else message)
         }
         val raw = chat(cfg, ASSISTANT_SYSTEM, user, imageBase64, maxTokens = 6000)
-        return parseAssistant(raw)
+        return parseAssistant(raw).copy(raw = raw, request = user)
     }
 
     fun parseAssistant(raw: String): AssistantResult {

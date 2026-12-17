@@ -31,12 +31,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import pl.fizban.dieta.data.Assistant
+import pl.fizban.dieta.data.CatalogItem
 import pl.fizban.dieta.data.PantryItem
 import pl.fizban.dieta.data.Store
 
 @Composable
 fun PantryScreen() {
     var editing by remember { mutableStateOf<PantryItem?>(null) }
+    var showCatalog by remember { mutableStateOf(false) }
+    var forget by remember { mutableStateOf<CatalogItem?>(null) }
     val items = Store.pantry.toList()
 
     Column(
@@ -93,7 +96,52 @@ fun PantryScreen() {
                 )
             }
         }
+        SectionCard("Znane produkty (${Store.catalog.size})") {
+            Row(Modifier.fillMaxWidth().clickable { showCatalog = !showCatalog }, verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Zapamiętane wartości – przy kolejnym zakupie nie są szacowane od nowa. Nadpisuje je tylko nowe zdjęcie etykiety.",
+                    Modifier.weight(1f),
+                    color = Muted,
+                    fontSize = 12.sp
+                )
+                Text(if (showCatalog) "▲" else "▼", color = Muted)
+            }
+            if (showCatalog) {
+                for (c in Store.catalog.sortedBy { it.name.lowercase() }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).clickable {
+                            editing = PantryItem("", c.name, 0.0, c.unit, c.protein, c.kcal, c.carbs, c.fat, c.starchy, c.veg, c.source)
+                        }) {
+                            Text(c.name, color = TextMain, fontSize = 14.sp)
+                            Text(
+                                "na ${if (c.unit == "szt") "1 szt." else "100 g"}: B ${Assistant.fmt1(c.protein)} · ${Assistant.fmt1(c.kcal)} kcal · ${c.source}",
+                                color = if (c.source == "etykieta") Accent else Muted,
+                                fontSize = 11.sp
+                            )
+                        }
+                        TextButton(onClick = { forget = c }) { Text("✕", color = Muted) }
+                    }
+                }
+                Text("Stuknij produkt, żeby dodać go do lodówki ręcznie.", color = Muted, fontSize = 11.sp)
+            }
+        }
         Spacer(Modifier.height(16.dp))
+    }
+
+    val f = forget
+    if (f != null) {
+        AlertDialog(
+            onDismissRequest = { forget = null },
+            title = { Text("Zapomnieć produkt?") },
+            text = { Text("${f.name} zniknie z katalogu. Przy następnym zakupie wartości trzeba będzie odczytać lub oszacować od nowa.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    Store.removeCatalog(f)
+                    forget = null
+                }) { Text("Zapomnij") }
+            },
+            dismissButton = { TextButton(onClick = { forget = null }) { Text("Anuluj") } }
+        )
     }
 
     val e = editing
