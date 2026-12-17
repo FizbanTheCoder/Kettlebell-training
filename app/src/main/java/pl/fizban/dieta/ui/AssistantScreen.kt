@@ -134,7 +134,12 @@ fun AssistantScreen(onOpenSettings: () -> Unit) {
                 } else if (r.actions.isNotEmpty()) {
                     reply = r.reply + "\n\n(Uwaga: nic nie zostało zmienione.)"
                 }
-                Store.addChat(ChatMsg(false, reply, System.currentTimeMillis(), applied = applied))
+                Store.addChat(
+                    ChatMsg(
+                        false, reply, System.currentTimeMillis(), applied = applied,
+                        status = Assistant.statusLine(Store.day(today), Store.settings)
+                    )
+                )
                 Store.logExchange(msg, img != null, r.request, raw, r.actions, applied, null)
             } catch (e: Exception) {
                 Store.addChat(ChatMsg(false, "⚠ ${e.message ?: "Błąd"}", System.currentTimeMillis()))
@@ -318,6 +323,9 @@ private fun Bubble(m: ChatMsg) {
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(m.text, color = TextMain, fontSize = 15.sp)
+            if (m.status.isNotBlank()) {
+                Text(m.status, color = Muted, fontSize = 12.sp)
+            }
             if (m.applied.isNotEmpty()) {
                 Column(
                     Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0x22000000)).padding(8.dp),

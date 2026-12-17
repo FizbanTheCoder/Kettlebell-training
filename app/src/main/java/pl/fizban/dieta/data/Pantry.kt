@@ -42,6 +42,8 @@ data class ChatMsg(
     val atMs: Long,
     val hadImage: Boolean = false,
     val applied: List<String> = emptyList(),
+    /** Day balance computed by the app (not the model), shown under the reply. */
+    val status: String = "",
 )
 
 sealed class Action {
@@ -447,6 +449,23 @@ object Assistant {
                 if (c.source == "etykieta") sb.append(" (z etykiety)")
                 sb.append('\n')
             }
+        }
+        return sb.toString()
+    }
+
+    /** One-line day balance, computed deterministically. */
+    fun statusLine(day: DayLog, s: Settings): String {
+        val water = Rules.waterTargetMl(s.bodyKg)
+        val sb = StringBuilder()
+        sb.append("Dziś: białko ${day.protein}/${s.proteinTarget} g (brakuje ${(s.proteinTarget - day.protein).coerceAtLeast(0)})")
+        sb.append(" · ${day.kcal}/${s.kcalTarget} kcal")
+        sb.append(" · skrobia ${day.starch} g")
+        if (!day.workout && day.starch > 0) sb.append(" ⚠ bez treningu")
+        else if (day.workout && day.starch > s.starchLimit) sb.append(" ⚠ ponad ${s.starchLimit} g")
+        sb.append(" · warzywa ${day.veg}/${s.vegTarget}")
+        sb.append(" · woda ${"%.2f".format(day.waterMl / 1000.0).replace('.', ',')}/${"%.2f".format(water / 1000.0).replace('.', ',')} l")
+        if (day.plan.any { !it.done }) {
+            sb.append("\nPo planie: białko ${day.protein + day.planProtein} g · ${day.kcal + day.planKcal} kcal")
         }
         return sb.toString()
     }

@@ -326,8 +326,13 @@ object Ai {
             "Jeśli z lodówki nie da się domknąć celu białka, ułóż maksimum z tego co jest i napisz, co i ile dokupić (możesz dodać shop_add). " +
             "Gdy chce wyzerować dzień / zacząć liczyć od nowa -> reset_day. " +
             "MASZ TYLKO TE AKCJE. Nie obiecuj ani nie twierdź, że zrobiłeś coś, na co nie ma akcji - powiedz wprost, że tego nie potrafisz. " +
-            "ODPOWIEDŹ (reply): najpierw jednym zdaniem co zrobiłeś, potem stan po tej wiadomości liczbami (białko, kcal do limitu, skrobia względem zasady, warzywa, woda) - policz uwzględniając swoje akcje, " +
-            "potem konkretna propozycja kolejnego posiłku Z PRODUKTÓW Z LODÓWKI z gramaturą, tak żeby domknąć cele i nie przekroczyć limitu. Jeśli czegoś brakuje w lodówce, powiedz co dokupić. " +
+            "JEDZENIE: ZAWSZE zapisuj (eat) każde zgłoszone jedzenie, także spoza lodówki - nigdy nie odmawiaj z powodu braku w lodówce. " +
+            "pantry_id podaj TYLKO gdy to TEN SAM produkt (pieczarki to NIE pieczywo, jogurt to NIE twaróg); w razie wątpliwości pantry_id=null i własny szacunek wartości. " +
+            "Ogólne \"warzywa 98 g\" -> eat name=\"Warzywa\", veg = porcje po 150 g (min. 1 przy >=75 g), ok. 30 kcal/100 g. Grzyby i pieczarki to warzywa nieskrobiowe. " +
+            "Liczba bez jednostki przy zdjęciu lub nazwie produktu to gramy. " +
+            "KOREKTA (\"to były pieczarki nie pieczywo\", \"zjadłem 150 a nie 250\", \"źle zapisałeś\"): w JEDNEJ odpowiedzi remove_eaten błędnej pozycji ORAZ eat poprawnej. Nigdy nie mów, że nie możesz poprawić. " +
+            "ODPOWIEDŹ (reply): jednym zdaniem co zrobiłeś. NIE podawaj stanu dnia ani bilansu liczbami - aplikacja dopisze go sama pod odpowiedzią. " +
+            "Potem konkretna propozycja kolejnego posiłku Z PRODUKTÓW Z LODÓWKI z gramaturą, tak żeby domknąć cele i nie przekroczyć limitu. Jeśli czegoś brakuje w lodówce, powiedz co dokupić. " +
             "Max 90 słów, zwykły tekst bez markdown. " +
             "Odpowiadasz WYŁĄCZNIE poprawnym JSON: {\"reply\":\"...\",\"actions\":[" +
             "{\"type\":\"pantry_add\",\"name\":\"\",\"qty\":0,\"unit\":\"g|szt\",\"protein\":0,\"kcal\":0,\"carbs\":0,\"fat\":0,\"starchy\":false,\"veg\":false,\"source\":\"etykieta|szacunek\"}," +
@@ -366,7 +371,7 @@ object Ai {
         val system = "Jesteś asystentem diety. Piszesz odpowiedź po polsku, zwykły tekst bez markdown, max 90 słów. $RULES " +
             "Aplikacja JUŻ wykonała zmiany - masz ich listę. Opisz w jednym zdaniu TYLKO to, co jest na liście wykonanych zmian. " +
             "Jeśli użytkownik prosił o coś, czego nie ma na liście, powiedz wprost, że tego nie zrobiono. " +
-            "Potem stan dnia liczbami DOKŁADNIE ze STANU PO ZMIANACH (nie licz sam od nowa): białko, kcal do limitu, skrobia względem zasady, warzywa, woda. " +
+            "NIE przepisuj stanu dnia liczbami (białko, kcal, woda itd.) - aplikacja pokazuje go sama pod odpowiedzią. Możesz słownie wskazać, czego najbardziej brakuje. " +
             "Jeśli jest PLAN DNIA, pokaż krótko pozostałe pozycje planu (posiłek: produkt ilość) i co da jego realizacja. " +
             "Na koniec konkretna propozycja kolejnego kroku z produktów z lodówki z gramaturą, albo co dokupić. Przy planie możesz napisać do 130 słów."
         val user = "Wiadomość użytkownika: $message\n\nWYKONANE ZMIANY:\n" +

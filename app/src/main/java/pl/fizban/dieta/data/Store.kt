@@ -388,13 +388,16 @@ object Store {
     }
 
     fun addChat(m: ChatMsg) {
-        log(if (m.fromUser) "chat_user" else "chat_assistant", JSONObject().put("text", m.text).put("image", m.hadImage).put("applied", jsonList(m.applied)))
+        log(
+            if (m.fromUser) "chat_user" else "chat_assistant",
+            JSONObject().put("text", m.text).put("image", m.hadImage).put("applied", jsonList(m.applied)).put("status", m.status)
+        )
         chat.add(m)
         while (chat.size > 60) chat.removeAt(0)
         val arr = JSONArray()
         for (c in chat) {
             arr.put(
-                JSONObject().put("u", c.fromUser).put("t", c.text).put("at", c.atMs).put("img", c.hadImage)
+                JSONObject().put("u", c.fromUser).put("t", c.text).put("at", c.atMs).put("img", c.hadImage).put("st", c.status)
                     .put("a", JSONArray().also { a -> c.applied.forEach { a.put(it) } })
             )
         }
@@ -416,7 +419,8 @@ object Store {
                 val a = o.optJSONArray("a") ?: JSONArray()
                 ChatMsg(
                     o.optBoolean("u"), o.optString("t"), o.optLong("at"), o.optBoolean("img"),
-                    (0 until a.length()).map { a.optString(it) }
+                    (0 until a.length()).map { a.optString(it) },
+                    o.optString("st", "")
                 )
             }
         } catch (e: Exception) {
