@@ -41,9 +41,26 @@ data class Entry(
     val qty: Double = 0.0,
 )
 
+/** A planned (not yet eaten) portion. Values are for the planned qty. */
+data class PlanItem(
+    val id: String,
+    val meal: String,
+    val name: String,
+    val pantryId: String?,
+    val qty: Double,
+    val unit: String,
+    val protein: Int,
+    val kcal: Int,
+    val starch: Int,
+    val veg: Int,
+    val fat: Boolean,
+    val done: Boolean = false,
+)
+
 data class DayLog(
     val epochDay: Long,
     val entries: List<Entry> = emptyList(),
+    val plan: List<PlanItem> = emptyList(),
     val waterMl: Int = 0,
     val extraVeg: Int = 0,
     val omega3: Boolean = false,
@@ -55,7 +72,12 @@ data class DayLog(
     val starch: Int get() = entries.sumOf { it.starch }
     val veg: Int get() = entries.sumOf { it.veg } + extraVeg
     val fatEaten: Boolean get() = entries.any { it.fat }
-    val hasAnything: Boolean get() = entries.isNotEmpty() || waterMl > 0 || extraVeg > 0 || omega3 || workout
+    val hasAnything: Boolean get() = entries.isNotEmpty() || plan.isNotEmpty() || waterMl > 0 || extraVeg > 0 || omega3 || workout
+    private val openPlan: List<PlanItem> get() = plan.filter { !it.done }
+    val planProtein: Int get() = openPlan.sumOf { it.protein }
+    val planKcal: Int get() = openPlan.sumOf { it.kcal }
+    val planStarch: Int get() = openPlan.sumOf { it.starch }
+    val planVeg: Int get() = openPlan.sumOf { it.veg }
 }
 
 enum class StepState { OK, OPEN, BROKEN }

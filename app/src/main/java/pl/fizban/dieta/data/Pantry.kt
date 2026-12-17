@@ -61,6 +61,17 @@ sealed class Action {
     /** Removes eaten entries from today whose name contains [match] ("*" = all); fridge items are given back. */
     data class RemoveEaten(val match: String) : Action()
     data class ShopAdd(val name: String, val qty: Double, val unit: String, val category: String) : Action()
+    data class PlanAdd(
+        val meal: String, val pantryId: String?, val name: String, val qty: Double, val unit: String,
+        val protein: Int, val kcal: Int, val starch: Int, val veg: Int, val fat: Boolean,
+    ) : Action()
+
+    /** Marks a planned item as eaten; [qty] > 0 means a different amount than planned ("mniej lub bardziej"). */
+    data class PlanDone(val planId: String, val qty: Double) : Action()
+    data class PlanRemove(val planId: String) : Action()
+    object PlanClear : Action()
+    /** Clears eaten food (given back to the fridge), water, veg, omega-3, training; plan items become open again. */
+    object ResetDay : Action()
     data class Water(val ml: Int) : Action()
     data class Workout(val value: Boolean) : Action()
     data class Omega3(val value: Boolean) : Action()
@@ -80,6 +91,23 @@ object Assistant {
         if (unit == "szt") "${q.roundToInt()} szt." else "${q.roundToInt()} g"
 
     fun norm(s: String) = s.trim().lowercase()
+
+    /** Nutrition of [amount] of a fridge product, from its label values. */
+    fun portion(it: PantryItem, amount: Double, nowMs: Long): Entry {
+        val f = it.factor(amount)
+        val vegPortions = if (!it.veg) 0 else if (it.unit == "g") ((amount / 150.0).roundToInt()).coerceAtLeast(if (amount >= 75) 1 else 0) else 0
+        return Entry(
+            name = "${it.name} (${fmtQty(amount, it.unit)})",
+            protein = (it.protein * f).roundToInt(),
+            kcal = (it.kcal * f).roundToInt(),
+            starch = if (it.starchy) (it.carbs * f).roundToInt() else 0,
+            veg = vegPortions,
+            fat = it.fat * f >= 5.0,
+            atMs = nowMs,
+            pantryId = it.id,
+            qty = amount,
+        )
+    }
 
     /** Adds or replaces a catalog entry (same name + unit). */
     fun upsertCatalog(catalog: List<CatalogItem>, c: CatalogItem): List<CatalogItem> {
@@ -168,19 +196,7 @@ object Assistant {
                     val entry: Entry
                     if (idx >= 0) {
                         val it = p[idx]
-                        val f = it.factor(a.qty)
-                        val vegPortions = if (!it.veg) 0 else if (it.unit == "g") ((a.qty / 150.0).roundToInt()).coerceAtLeast(if (a.qty >= 75) 1 else 0) else 0
-                        entry = Entry(
-                            name = "${it.name} (${fmtQty(a.qty, it.unit)})",
-                            protein = (it.protein * f).roundToInt(),
-                            kcal = (it.kcal * f).roundToInt(),
-                            starch = if (it.starchy) (it.carbs * f).roundToInt() else 0,
-                            veg = vegPortions,
-                            fat = it.fat * f >= 5.0,
-                            atMs = nowMs + out.size,
-                            pantryId = it.id,
-                            qty = a.qty,
-                        )
+                        entry = portion(it, a.qty, nowMs + out.size)
                         val left = (it.qty - a.qty).coerceAtLeast(0.0)
                         p[idx] = it.copy(qty = left)
                         out += "Zjedzone: ${entry.name} → B ${entry.protein} g, ${entry.kcal} kcal" +
@@ -228,6 +244,72 @@ object Assistant {
                     val q = Shopping.shopQty(item)
                     out += "Zakupy: ${item.name}" + if (q.isBlank()) "" else " – $q"
                 }
+                is Action.PlanAdd -> {
+                    if (a.name.isBlank() && a.pantryId == null) continue
+                    val nextNum = (d.plan.mapNotNull { it.id.removePrefix("m").toIntOrNull() }.maxOrNull() ?: 0) + 1
+                    val pi = if (a.pantryId == null) -1 else p.indexOfFirst { it.id == a.pantryId }
+                    val item = if (pi >= 0) {
+                        val e = portion(p[pi], a.qty, nowMs)
+                        PlanItem("m$nextNum", a.meal.ifBlank { "Posiłek" }, p[pi].name, p[pi].id, a.qty, p[pi].unit,
+                            e.protein, e.kcal, e.starch, e.veg, e.fat)
+                    } else {
+                        PlanItem("m$nextNum", a.meal.ifBlank { "Posiłek" }, a.name.trim(), null, a.qty,
+                            if (a.unit == "szt") "szt" else "g", a.protein, a.kcal, a.starch, a.veg, a.fat)
+                    }
+                    d = d.copy(plan = d.plan + item)
+                    out += "Plan (${item.meal}): ${item.name} ${fmtQty(item.qty, item.unit)} → B ${item.protein} g, ${item.kcal} kcal" +
+                        (if (pi < 0) " (szacunek)" else "")
+                }
+                is Action.PlanDone -> {
+                    val idx = d.plan.indexOfFirst { it.id == a.planId }
+                    if (idx < 0) {
+                        out += "Nie ma w planie pozycji ${a.planId}"
+                        continue
+                    }
+                    val it = d.plan[idx]
+                    if (it.done) continue
+                    val amount = if (a.qty > 0) a.qty else it.qty
+                    val pi = if (it.pantryId == null) -1 else p.indexOfFirst { x -> x.id == it.pantryId }
+                    val e = if (pi >= 0) {
+                        val e0 = portion(p[pi], amount, nowMs + out.size)
+                        p[pi] = p[pi].copy(qty = (p[pi].qty - amount).coerceAtLeast(0.0))
+                        e0
+                    } else {
+                        val k = if (it.qty > 0) amount / it.qty else 1.0
+                        Entry(
+                            "${it.name} (${fmtQty(amount, it.unit)})",
+                            (it.protein * k).roundToInt(), (it.kcal * k).roundToInt(),
+                            (it.starch * k).roundToInt(), (it.veg * k).roundToInt(), it.fat, nowMs + out.size
+                        )
+                    }
+                    d = d.copy(
+                        entries = d.entries + e,
+                        plan = d.plan.toMutableList().also { l -> l[idx] = it.copy(done = true) }
+                    )
+                    out += "Zrobione z planu: ${e.name} → B ${e.protein} g, ${e.kcal} kcal" +
+                        (if (amount != it.qty) " (plan był ${fmtQty(it.qty, it.unit)})" else "")
+                }
+                is Action.PlanRemove -> {
+                    val it = d.plan.firstOrNull { x -> x.id == a.planId } ?: continue
+                    d = d.copy(plan = d.plan.filter { x -> x.id != a.planId })
+                    out += "Usunięto z planu: ${it.name}"
+                }
+                is Action.PlanClear -> {
+                    if (d.plan.isEmpty()) continue
+                    d = d.copy(plan = emptyList())
+                    out += "Plan dnia wyczyszczony"
+                }
+                is Action.ResetDay -> {
+                    for (e in d.entries) {
+                        val idx = if (e.pantryId == null) -1 else p.indexOfFirst { it.id == e.pantryId }
+                        if (idx >= 0 && e.qty > 0) p[idx] = p[idx].copy(qty = p[idx].qty + e.qty)
+                    }
+                    d = d.copy(
+                        entries = emptyList(), waterMl = 0, extraVeg = 0, omega3 = false, workout = false,
+                        plan = d.plan.map { it.copy(done = false) }
+                    )
+                    out += "Dzień wyzerowany (zjedzone produkty wróciły do lodówki" + (if (d.plan.isNotEmpty()) ", plan zostaje" else "") + ")"
+                }
                 is Action.Water -> {
                     if (a.ml == 0) continue
                     d = d.copy(waterMl = (d.waterMl + a.ml).coerceAtLeast(0))
@@ -265,6 +347,18 @@ object Assistant {
         sb.append("Brakuje: białko ${(s.proteinTarget - day.protein).coerceAtLeast(0)} g, ")
         sb.append("kcal do limitu ${s.kcalTarget - day.kcal}, warzywa ${(s.vegTarget - day.veg).coerceAtLeast(0)} porcji, ")
         sb.append("woda ${(water - day.waterMl).coerceAtLeast(0)} ml.\n")
+        val open = day.plan.filter { !it.done }
+        if (day.plan.isNotEmpty()) {
+            sb.append("PLAN DNIA (id | posiłek | produkt | ilość | B, kcal | status):\n")
+            for (it in day.plan) {
+                sb.append("${it.id} | ${it.meal} | ${it.name} | ${fmtQty(it.qty, it.unit)} | B ${it.protein}, ${it.kcal} kcal")
+                if (it.starch > 0) sb.append(", skrobia ${it.starch}")
+                sb.append(if (it.done) " | zrobione\n" else " | do zrobienia\n")
+            }
+            sb.append("Po realizacji planu byłoby: białko ${day.protein + day.planProtein}/${s.proteinTarget} g, ")
+            sb.append("${day.kcal + day.planKcal}/${s.kcalTarget} kcal, skrobia ${day.starch + day.planStarch} g, warzywa ${day.veg + day.planVeg}/${s.vegTarget}.\n")
+        }
+        if (open.isEmpty() && day.plan.isNotEmpty()) sb.append("Cały plan zrealizowany.\n")
         if (day.entries.isNotEmpty()) {
             sb.append("Posiłki dziś: ").append(day.entries.joinToString("; ") { "${it.name} B${it.protein} ${it.kcal}kcal" }).append('\n')
         }

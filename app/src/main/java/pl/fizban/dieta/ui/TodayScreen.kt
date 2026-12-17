@@ -48,6 +48,7 @@ import pl.fizban.dieta.data.AiSettings
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import pl.fizban.dieta.data.Action
 import pl.fizban.dieta.data.Rules
 import pl.fizban.dieta.data.StepState
 import pl.fizban.dieta.data.Store
@@ -80,6 +81,7 @@ fun TodayScreen(onAdd: () -> Unit) {
     val water = Rules.waterTargetMl(s.bodyKg)
     var settingsOpen by remember { mutableStateOf(false) }
     var rulesOpen by remember { mutableStateOf(false) }
+    var resetOpen by remember { mutableStateOf(false) }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -125,6 +127,43 @@ fun TodayScreen(onAdd: () -> Unit) {
                     Text("Seria czystych dni: $streak", color = Muted, fontSize = 13.sp)
                 }
                 TextButton(onClick = { rulesOpen = true }) { Text("Zasady") }
+            }
+        }
+
+        // Day plan
+        if (d.plan.isNotEmpty()) {
+            SectionCard("Plan dnia") {
+                for (meal in d.plan.map { it.meal }.distinct()) {
+                    Text(meal, color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    for (pl in d.plan.filter { it.meal == meal }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.Checkbox(
+                                checked = pl.done,
+                                onCheckedChange = { v ->
+                                    if (v && !pl.done) Store.applyAssistant(listOf(Action.PlanDone(pl.id, 0.0)), epochDay)
+                                }
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "${pl.name} · ${if (pl.unit == "szt") "${pl.qty.toInt()} szt." else "${pl.qty.toInt()} g"}",
+                                    color = if (pl.done) Muted else TextMain,
+                                    fontSize = 14.sp
+                                )
+                                Text("B ${pl.protein} g · ${pl.kcal} kcal" + (if (pl.starch > 0) " · skrobia ${pl.starch} g" else ""), color = Muted, fontSize = 12.sp)
+                            }
+                            if (!pl.done) {
+                                TextButton(onClick = { Store.applyAssistant(listOf(Action.PlanRemove(pl.id)), epochDay) }) { Text("✕", color = Muted) }
+                            }
+                        }
+                    }
+                }
+                Text(
+                    "Po realizacji planu: białko ${d.protein + d.planProtein}/${s.proteinTarget} g · ${d.kcal + d.planKcal}/${s.kcalTarget} kcal",
+                    color = Accent,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp
+                )
+                TextButton(onClick = { Store.applyAssistant(listOf(Action.PlanClear), epochDay) }) { Text("Wyczyść plan", color = Muted) }
             }
         }
 
@@ -266,11 +305,26 @@ fun TodayScreen(onAdd: () -> Unit) {
 
         // Weight
         WeightCard(epochDay, d.weightKg)
+        OutlinedButton(onClick = { resetOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Wyzeruj dzień", color = Red) }
         Spacer(Modifier.height(16.dp))
     }
 
     if (settingsOpen) SettingsDialog { settingsOpen = false }
     if (rulesOpen) RulesDialog { rulesOpen = false }
+    if (resetOpen) {
+        AlertDialog(
+            onDismissRequest = { resetOpen = false },
+            title = { Text("Wyzerować dzień?") },
+            text = { Text("Usunie zjedzone pozycje (produkty wrócą do lodówki), wodę, warzywa, omega-3 i trening. Plan dnia zostaje. Można cofnąć w Asystencie.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    Store.applyAssistant(listOf(Action.ResetDay), epochDay)
+                    resetOpen = false
+                }) { Text("Wyzeruj") }
+            },
+            dismissButton = { TextButton(onClick = { resetOpen = false }) { Text("Anuluj") } }
+        )
+    }
 }
 
 @Composable

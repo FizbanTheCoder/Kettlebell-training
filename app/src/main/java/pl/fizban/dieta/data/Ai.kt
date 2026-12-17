@@ -287,6 +287,9 @@ object Ai {
             "Gdy coś zużył lub wyrzucił bez jedzenia -> pantry_set z nową ilością (0 usuwa). " +
             "Gdy chce cofnąć/usunąć zapisane jedzenie lub wyzerować licznik -> remove_eaten z match = fragment nazwy pozycji z listy \"Posiłki dziś\" albo \"*\" dla wszystkich. " +
             "Gdy chce coś dopisać do listy zakupów -> shop_add. " +
+            "TRYB PLANOWANIA: gdy prosi o plan / ułożenie dnia / dobranie białka -> plan_add (NIE eat!) dla każdego składnika, z meal (Śniadanie/Obiad/Kolacja/Przekąska/Po treningu), pantry_id gdy produkt jest w lodówce, i ilością dobraną tak, by po realizacji planu domknąć cele bez przekroczenia limitu kcal i zasad skrobi. " +
+            "Gdy mówi, że robi/zjadł coś z planu -> plan_done z plan_id (qty tylko gdy zjadł inną ilość niż w planie: mniej lub więcej). Zmiana planu -> plan_remove + plan_add. Nowy plan od zera -> plan_clear i plan_add. " +
+            "Gdy chce wyzerować dzień / zacząć liczyć od nowa -> reset_day. " +
             "MASZ TYLKO TE AKCJE. Nie obiecuj ani nie twierdź, że zrobiłeś coś, na co nie ma akcji - powiedz wprost, że tego nie potrafisz. " +
             "ODPOWIEDŹ (reply): najpierw jednym zdaniem co zrobiłeś, potem stan po tej wiadomości liczbami (białko, kcal do limitu, skrobia względem zasady, warzywa, woda) - policz uwzględniając swoje akcje, " +
             "potem konkretna propozycja kolejnego posiłku Z PRODUKTÓW Z LODÓWKI z gramaturą, tak żeby domknąć cele i nie przekroczyć limitu. Jeśli czegoś brakuje w lodówce, powiedz co dokupić. " +
@@ -297,6 +300,8 @@ object Ai {
             "{\"type\":\"pantry_set\",\"pantry_id\":\"p1\",\"qty\":0}," +
             "{\"type\":\"remove_eaten\",\"match\":\"jajka|*\"}," +
             "{\"type\":\"shop_add\",\"name\":\"\",\"qty\":0,\"unit\":\"g|szt|ml|opak\",\"category\":\"Mięso i ryby|Jaja i nabiał|Warzywa|Skrobia|Tłuszcze|Inne\"}," +
+            "{\"type\":\"plan_add\",\"meal\":\"Obiad\",\"pantry_id\":\"p1|null\",\"name\":\"\",\"qty\":0,\"unit\":\"g|szt\",\"protein\":0,\"kcal\":0,\"starch\":0,\"veg\":0,\"fat\":false}," +
+            "{\"type\":\"plan_done\",\"plan_id\":\"m1\",\"qty\":0},{\"type\":\"plan_remove\",\"plan_id\":\"m1\"},{\"type\":\"plan_clear\"},{\"type\":\"reset_day\"}," +
             "{\"type\":\"water\",\"ml\":0},{\"type\":\"workout\",\"value\":true},{\"type\":\"omega3\",\"value\":true}]}. " +
             RULES
 
@@ -327,7 +332,8 @@ object Ai {
             "Aplikacja JUŻ wykonała zmiany - masz ich listę. Opisz w jednym zdaniu TYLKO to, co jest na liście wykonanych zmian. " +
             "Jeśli użytkownik prosił o coś, czego nie ma na liście, powiedz wprost, że tego nie zrobiono. " +
             "Potem stan dnia liczbami DOKŁADNIE ze STANU PO ZMIANACH (nie licz sam od nowa): białko, kcal do limitu, skrobia względem zasady, warzywa, woda. " +
-            "Na koniec konkretna propozycja kolejnego kroku z produktów z lodówki z gramaturą, albo co dokupić."
+            "Jeśli jest PLAN DNIA, pokaż krótko pozostałe pozycje planu (posiłek: produkt ilość) i co da jego realizacja. " +
+            "Na koniec konkretna propozycja kolejnego kroku z produktów z lodówki z gramaturą, albo co dokupić. Przy planie możesz napisać do 130 słów."
         val user = "Wiadomość użytkownika: $message\n\nWYKONANE ZMIANY:\n" +
             applied.joinToString("\n") { "- $it" } + "\n\nSTAN PO ZMIANACH:\n$stateAfter"
         return chat(cfg, system, user, maxTokens = 3000).ifBlank { "Gotowe." }
@@ -363,6 +369,15 @@ object Ai {
                 "pantry_set" -> if (pid != null) actions += Action.PantrySet(pid, a.optDouble("qty", 0.0))
                 "pantry_remove" -> if (pid != null) actions += Action.PantryRemove(pid)
                 "remove_eaten" -> actions += Action.RemoveEaten(a.optString("match", "*"))
+                "plan_add" -> actions += Action.PlanAdd(
+                    a.optString("meal", "Posiłek"), pid, a.optString("name"), a.optDouble("qty", 0.0), unit,
+                    a.optDouble("protein", 0.0).toInt(), a.optDouble("kcal", 0.0).toInt(),
+                    a.optDouble("starch", 0.0).toInt(), a.optDouble("veg", 0.0).toInt(), a.optBoolean("fat", false),
+                )
+                "plan_done" -> a.optString("plan_id", "").let { id -> if (id.isNotBlank()) actions += Action.PlanDone(id, a.optDouble("qty", 0.0)) }
+                "plan_remove" -> a.optString("plan_id", "").let { id -> if (id.isNotBlank()) actions += Action.PlanRemove(id) }
+                "plan_clear" -> actions += Action.PlanClear
+                "reset_day" -> actions += Action.ResetDay
                 "shop_add" -> actions += Action.ShopAdd(
                     a.optString("name"), a.optDouble("qty", 0.0), a.optString("unit", ""), a.optString("category", "")
                 )

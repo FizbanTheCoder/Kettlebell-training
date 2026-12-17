@@ -52,6 +52,7 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import pl.fizban.dieta.data.Action
 import pl.fizban.dieta.data.Ai
 import pl.fizban.dieta.data.Assistant
 import pl.fizban.dieta.data.ChatMsg
@@ -156,6 +157,9 @@ fun AssistantScreen(onOpenSettings: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             StatusChip("Białko", "${d.protein}/${s.proteinTarget} g", d.protein >= s.proteinTarget)
+            if (d.plan.any { !it.done }) {
+                StatusChip("Po planie", "B ${d.protein + d.planProtein} · ${d.kcal + d.planKcal} kcal", d.protein + d.planProtein >= s.proteinTarget, d.kcal + d.planKcal > s.kcalTarget)
+            }
             StatusChip("Kcal", "${d.kcal}/${s.kcalTarget}", d.kcal in 1..s.kcalTarget, d.kcal > s.kcalTarget)
             StatusChip(
                 "Skrobia",
@@ -216,6 +220,16 @@ fun AssistantScreen(onOpenSettings: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (Store.canUndo) QuickChip("↶ Cofnij") { Store.undoAssistant() }
+            QuickChip("📋 Zaplanuj dzień") {
+                send(text.trim().ifBlank { "Zaplanuj mi resztę dnia z tego, co mam w lodówce, żeby domknąć białko i resztę celów." })
+            }
+            if (d.plan.any { !it.done }) {
+                QuickChip("▶ Robię następny z planu") { send("Robię teraz następny posiłek z planu, tak jak w planie.") }
+            }
+            QuickChip("Wyzeruj dzień") {
+                val applied = Store.applyAssistant(listOf(Action.ResetDay), today)
+                Store.addChat(ChatMsg(false, "Dzień wyzerowany. Możesz cofnąć przyciskiem „↶ Cofnij”.", System.currentTimeMillis(), applied = applied))
+            }
             QuickChip("🛒 W sklepie: kupić to?") { send(text.trim().ifBlank { "Jestem w sklepie. Czy kupić ten produkt pod moją dietę i ile?" }) }
             QuickChip("Kupiłem – czego użyć?") { send(text.trim().ifBlank { "Kupiłem produkty ze zdjęcia. Dodaj je do lodówki i powiedz, co z nich dziś zrobić." }) }
             QuickChip("Czego mi brakuje?") { send("Czego mi dziś brakuje i co mam za dużo?") }

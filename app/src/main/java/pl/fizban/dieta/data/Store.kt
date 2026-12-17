@@ -445,6 +445,16 @@ object Store {
                 ea.put(eo)
             }
             o.put("entries", ea)
+            val pa = JSONArray()
+            for (pl in d.plan) {
+                val po = JSONObject()
+                po.put("id", pl.id).put("m", pl.meal).put("n", pl.name).put("q", pl.qty).put("u", pl.unit)
+                    .put("p", pl.protein).put("k", pl.kcal).put("s", pl.starch).put("v", pl.veg)
+                    .put("f", pl.fat).put("d", pl.done)
+                if (pl.pantryId != null) po.put("pid", pl.pantryId)
+                pa.put(po)
+            }
+            o.put("plan", pa)
             arr.put(o)
         }
         prefs.edit().putString("days", arr.toString()).apply()
@@ -466,6 +476,18 @@ object Store {
                             e.optInt("v"), e.optBoolean("f"), e.optLong("t"),
                             if (e.has("pid")) e.optString("pid") else null, e.optDouble("q", 0.0)
                         )
+                    },
+                    plan = (o.optJSONArray("plan") ?: JSONArray()).let { pa ->
+                        (0 until pa.length()).map { j ->
+                            val po = pa.getJSONObject(j)
+                            PlanItem(
+                                po.optString("id"), po.optString("m"), po.optString("n"),
+                                if (po.has("pid")) po.optString("pid") else null,
+                                po.optDouble("q", 0.0), po.optString("u", "g"),
+                                po.optInt("p"), po.optInt("k"), po.optInt("s"), po.optInt("v"),
+                                po.optBoolean("f"), po.optBoolean("d")
+                            )
+                        }
                     },
                     waterMl = o.optInt("water", 0),
                     extraVeg = o.optInt("xveg", 0),
