@@ -312,6 +312,8 @@ object Ai {
             "Gdy chce coś dopisać do listy zakupów -> shop_add. " +
             "TRYB PLANOWANIA: gdy prosi o plan / ułożenie dnia / dobranie białka -> plan_add (NIE eat!) dla każdego składnika, z meal (Śniadanie/Obiad/Kolacja/Przekąska/Po treningu), pantry_id gdy produkt jest w lodówce, i ilością dobraną tak, by po realizacji planu domknąć cele bez przekroczenia limitu kcal i zasad skrobi. " +
             "Gdy mówi, że robi/zjadł coś z planu -> plan_done z plan_id (qty tylko gdy zjadł inną ilość niż w planie: mniej lub więcej). Zmiana planu -> plan_remove + plan_add. Nowy plan od zera -> plan_clear i plan_add. " +
+            "Plan to porcje na RESZTĘ DNIA: suma (zjedzone + plan) ma zmieścić się w limicie kcal i nie przekraczać lodówki. " +
+            "qty ZAWSZE w jednostce produktu z lodówki: dla [szt] liczba sztuk (np. 4 jajka = 4), dla [g] gramy. Nigdy nie planuj całych opakowań na raz. " +
             "Gdy chce wyzerować dzień / zacząć liczyć od nowa -> reset_day. " +
             "MASZ TYLKO TE AKCJE. Nie obiecuj ani nie twierdź, że zrobiłeś coś, na co nie ma akcji - powiedz wprost, że tego nie potrafisz. " +
             "ODPOWIEDŹ (reply): najpierw jednym zdaniem co zrobiłeś, potem stan po tej wiadomości liczbami (białko, kcal do limitu, skrobia względem zasady, warzywa, woda) - policz uwzględniając swoje akcje, " +

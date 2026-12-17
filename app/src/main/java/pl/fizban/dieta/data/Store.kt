@@ -141,7 +141,7 @@ object Store {
 
     fun applyAssistant(actions: List<Action>, epochDay: Long): List<String> {
         val before = day(epochDay)
-        val r = Assistant.apply(actions, pantry.toList(), before, nextPantryId, System.currentTimeMillis(), catalog.toList())
+        val r = Assistant.apply(actions, pantry.toList(), before, nextPantryId, System.currentTimeMillis(), catalog.toList(), settings.kcalTarget)
         if (r.catalog != catalog.toList()) setCatalog(r.catalog)
         if (r.shopAdds.isNotEmpty()) {
             undoShop = shop.toList()

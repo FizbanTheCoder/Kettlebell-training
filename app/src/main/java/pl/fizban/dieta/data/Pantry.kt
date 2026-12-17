@@ -124,10 +124,14 @@ object Assistant {
         nextId: Int,
         nowMs: Long,
         catalogIn: List<CatalogItem> = emptyList(),
+        kcalLimit: Int = Int.MAX_VALUE,
     ): ApplyResult {
         var catalog = catalogIn
         val p = pantry.toMutableList()
         var d = day
+        val planBefore = day.plan
+        var planAdded = false
+        var planCleared = false
         var id = nextId
         val out = mutableListOf<String>()
         val shopAdds = mutableListOf<ShopItem>()
@@ -193,6 +197,11 @@ object Assistant {
                 is Action.Eat -> {
                     if (a.qty <= 0.0 && a.kcal <= 0) continue
                     val idx = if (a.pantryId == null) -1 else p.indexOfFirst { it.id == a.pantryId }
+                    val bad = sanity(if (idx >= 0) p[idx] else null, a.qty, a.unit)
+                    if (bad != null) {
+                        out += "Pominięto: ${a.name} – $bad"
+                        continue
+                    }
                     val entry: Entry
                     if (idx >= 0) {
                         val it = p[idx]
@@ -246,15 +255,40 @@ object Assistant {
                 }
                 is Action.PlanAdd -> {
                     if (a.name.isBlank() && a.pantryId == null) continue
+                    // A new full plan from the model replaces the open part of the old one (no silent stacking).
+                    if (!planAdded && !planCleared) {
+                        d = d.copy(plan = d.plan.filter { it.done })
+                        if (planBefore.any { !it.done }) out += "Poprzedni plan zastąpiony nowym"
+                    }
+                    planAdded = true
                     val nextNum = (d.plan.mapNotNull { it.id.removePrefix("m").toIntOrNull() }.maxOrNull() ?: 0) + 1
                     val pi = if (a.pantryId == null) -1 else p.indexOfFirst { it.id == a.pantryId }
+                    val bad = sanity(if (pi >= 0) p[pi] else null, a.qty, a.unit)
+                    if (bad != null) {
+                        out += "Pominięto w planie: ${a.name.ifBlank { p.getOrNull(pi)?.name ?: "?" }} – $bad"
+                        continue
+                    }
+                    var qtyUse = a.qty
+                    if (pi >= 0) {
+                        val reserved = d.plan.filter { !it.done && it.pantryId == p[pi].id }.sumOf { it.qty }
+                        val free = (p[pi].qty - reserved).coerceAtLeast(0.0)
+                        if (qtyUse > free) {
+                            out += "Uwaga: ${p[pi].name} – w lodówce jest tylko ${fmtQty(free, p[pi].unit)} wolne, plan ograniczony"
+                            qtyUse = free
+                        }
+                        if (qtyUse <= 0.0) continue
+                    }
                     val item = if (pi >= 0) {
-                        val e = portion(p[pi], a.qty, nowMs)
-                        PlanItem("m$nextNum", a.meal.ifBlank { "Posiłek" }, p[pi].name, p[pi].id, a.qty, p[pi].unit,
+                        val e = portion(p[pi], qtyUse, nowMs)
+                        PlanItem("m$nextNum", a.meal.ifBlank { "Posiłek" }, p[pi].name, p[pi].id, qtyUse, p[pi].unit,
                             e.protein, e.kcal, e.starch, e.veg, e.fat)
                     } else {
                         PlanItem("m$nextNum", a.meal.ifBlank { "Posiłek" }, a.name.trim(), null, a.qty,
                             if (a.unit == "szt") "szt" else "g", a.protein, a.kcal, a.starch, a.veg, a.fat)
+                    }
+                    if (item.kcal > 1500) {
+                        out += "Pominięto w planie: ${item.name} – ${item.kcal} kcal w jednej pozycji to błąd ilości"
+                        continue
                     }
                     d = d.copy(plan = d.plan + item)
                     out += "Plan (${item.meal}): ${item.name} ${fmtQty(item.qty, item.unit)} → B ${item.protein} g, ${item.kcal} kcal" +
@@ -295,6 +329,7 @@ object Assistant {
                     out += "Usunięto z planu: ${it.name}"
                 }
                 is Action.PlanClear -> {
+                    planCleared = true
                     if (d.plan.isEmpty()) continue
                     d = d.copy(plan = emptyList())
                     out += "Plan dnia wyczyszczony"
@@ -325,7 +360,29 @@ object Assistant {
                 }
             }
         }
+        // Whole-plan sanity: eaten + open plan must stay near the calorie limit.
+        if (planAdded) {
+            val total = d.kcal + d.planKcal
+            if (total > kcalLimit * 1.25) {
+                d = d.copy(plan = planBefore)
+                out.removeAll { it.startsWith("Plan (") || it.startsWith("Poprzedni plan") }
+                out += "Plan odrzucony: wyszłoby $total kcal przy limicie $kcalLimit. Poproś o nowy plan."
+            }
+        }
         return ApplyResult(p, d, out, id, catalog, shopAdds)
+    }
+
+    /** Returns a reason when an amount is clearly wrong (e.g. grams given for a product counted in pieces). */
+    fun sanity(item: PantryItem?, qty: Double, unit: String): String? {
+        if (qty < 0) return "ujemna ilość"
+        val u = item?.unit ?: (if (unit == "szt") "szt" else "g")
+        if (u == "szt" && qty > 24) return "${qty.roundToInt()} szt. wygląda na gramy, a produkt liczony jest w sztukach"
+        if (u == "g" && qty > 2500) return "${qty.roundToInt()} g to za dużo na jedną pozycję"
+        if (item != null) {
+            val kcal = item.kcal * item.factor(qty)
+            if (kcal > 2500) return "wyszłoby ${kcal.roundToInt()} kcal – błąd ilości lub wartości"
+        }
+        return null
     }
 
     /** State description sent to the model with every message. */
