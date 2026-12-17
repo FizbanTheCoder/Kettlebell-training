@@ -8,5 +8,12 @@ Natywna aplikacja Android (Kotlin + Jetpack Compose) wspierająca dietę z rozdz
 
 Cele: woda ≈ 0,5 uncji na funt masy ciała (przeliczana po zapisaniu wagi), białko i limit kalorii ustawiane ręcznie (w ustawieniach widać też wartość „książkową” 1 g/funt). Wartości produktów są przybliżone.
 
+## Asystent AI (MiniMax, opcjonalnie)
+Klucz API wpisuje się w ustawieniach (⚙) – jest szyfrowany kluczem z Android Keystore i nigdy nie trafia do kodu ani repo. Endpoint zgodny z OpenAI: `{adres}/v1/chat/completions`, domyślnie `https://api.minimax.io` i `MiniMax-M3`.
+- **✨ AI w zakładce Dodaj** – opis tekstem/dyktowaniem lub zdjęcie talerza → lista pozycji z białkiem, kcal, skrobią, warzywami; zatwierdzasz zaznaczone.
+- **Co zjeść?** – 2 propozycje posiłku pod zasady, z tego co wpiszesz jako zawartość lodówki.
+- **Przegląd tygodnia** w Historii – ocena 7 dni i jedna zmiana na kolejny tydzień.
+Bez klucza aplikacja działa w pełni offline.
+
 ## Instalacja
 Push na gałąź `dieta-7-krokow` buduje APK w GitHub Actions i publikuje go w **Releases** (tag `dieta-N`). Identyfikator `pl.fizban.dieta` – instaluje się obok aplikacji treningowych.

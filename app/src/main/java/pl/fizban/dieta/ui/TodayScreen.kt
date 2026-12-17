@@ -36,6 +36,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import pl.fizban.dieta.data.Ai
+import pl.fizban.dieta.data.AiSettings
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -318,6 +324,14 @@ fun SettingsDialog(onDismiss: () -> Unit) {
     var veg by remember { mutableStateOf(s.vegTarget.toString()) }
     var starch by remember { mutableStateOf(s.starchLimit.toString()) }
     var glass by remember { mutableStateOf(s.glassMl.toString()) }
+    val a = Store.ai
+    var aiKey by remember { mutableStateOf(a.key) }
+    var aiHost by remember { mutableStateOf(a.host) }
+    var aiModel by remember { mutableStateOf(a.model) }
+    var aiPrefs by remember { mutableStateOf(a.prefs) }
+    var showKey by remember { mutableStateOf(false) }
+    var testMsg by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
     val kgVal = kg.replace(',', '.').toDoubleOrNull() ?: s.bodyKg
 
     AlertDialog(
@@ -341,6 +355,58 @@ fun SettingsDialog(onDismiss: () -> Unit) {
                     color = Muted,
                     fontSize = 12.sp
                 )
+                Spacer(Modifier.height(8.dp))
+                Text("ASYSTENT AI (MiniMax)", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                OutlinedTextField(
+                    value = aiKey,
+                    onValueChange = { aiKey = it },
+                    label = { Text("Klucz API") },
+                    singleLine = true,
+                    visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "ukryj" else "pokaż", fontSize = 12.sp) }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = aiHost,
+                    onValueChange = { aiHost = it },
+                    label = { Text("Adres API") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = aiModel,
+                    onValueChange = { aiModel = it },
+                    label = { Text("Model") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    "Domyślnie MiniMax-M3 na api.minimax.io. Klucz jest szyfrowany na telefonie i nie trafia do kodu ani repo.",
+                    color = Muted,
+                    fontSize = 12.sp
+                )
+                OutlinedTextField(
+                    value = aiPrefs,
+                    onValueChange = { aiPrefs = it },
+                    label = { Text("Preferencje do propozycji posiłków") },
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedButton(onClick = {
+                    testMsg = "Sprawdzam…"
+                    val cfg = AiSettings(aiKey.trim(), aiHost.trim(), aiModel.trim(), aiPrefs)
+                    scope.launch {
+                        testMsg = try {
+                            val r = Ai.chat(cfg, "Odpowiadaj jednym słowem.", "Napisz: działa", maxTokens = 500)
+                            "Połączenie OK: ${r.take(40)}"
+                        } catch (e: Exception) {
+                            e.message ?: "Błąd"
+                        }
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Test połączenia") }
+                if (testMsg.isNotBlank()) Text(testMsg, fontSize = 12.sp, color = if (testMsg.startsWith("Połączenie OK")) Accent else Muted)
             }
         },
         confirmButton = {
@@ -353,6 +419,14 @@ fun SettingsDialog(onDismiss: () -> Unit) {
                         vegTarget = veg.toIntOrNull() ?: s.vegTarget,
                         starchLimit = starch.toIntOrNull() ?: s.starchLimit,
                         glassMl = glass.toIntOrNull()?.coerceIn(50, 1500) ?: s.glassMl,
+                    )
+                )
+                Store.updateAi(
+                    AiSettings(
+                        key = aiKey.trim(),
+                        host = aiHost.trim().ifBlank { AiSettings().host },
+                        model = aiModel.trim().ifBlank { AiSettings().model },
+                        prefs = aiPrefs,
                     )
                 )
                 onDismiss()

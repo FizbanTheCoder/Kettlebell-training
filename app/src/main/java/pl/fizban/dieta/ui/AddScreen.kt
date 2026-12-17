@@ -47,7 +47,9 @@ fun AddScreen(onDone: () -> Unit) {
     val epochDay = Ui.day
     val d = Store.day(epochDay)
     val s = Store.settings
-    var group by remember { mutableStateOf(FoodGroup.MEAL) }
+    // null = AI assistant tab
+    var group by remember { mutableStateOf<FoodGroup?>(if (Store.ai.ready) null else FoodGroup.MEAL) }
+    var settingsOpen by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<Food?>(null) }
     var customOpen by remember { mutableStateOf(false) }
 
@@ -75,6 +77,14 @@ fun AddScreen(onDone: () -> Unit) {
         }
 
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(
+                Modifier.clip(RoundedCornerShape(20.dp))
+                    .background(if (group == null) Accent else CardBg2)
+                    .clickable { group = null }
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Text("✨ AI", color = if (group == null) Bg else TextMain, fontWeight = FontWeight.Bold)
+            }
             for (g in FoodGroup.entries) {
                 val sel = g == group
                 Box(
@@ -107,11 +117,16 @@ fun AddScreen(onDone: () -> Unit) {
             if (group == FoodGroup.MEAL) {
                 Text("Gotowe posiłki pod zasady – jedno stuknięcie dodaje cały talerz.", color = Muted, fontSize = 13.sp)
             }
-            for (f in Foods.group(group)) {
-                FoodRow(f) { tryAdd(f) }
-            }
-            OutlinedButton(onClick = { customOpen = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                Text("Własny wpis…")
+            val g = group
+            if (g == null) {
+                AiPanel(onOpenSettings = { settingsOpen = true })
+            } else {
+                for (f in Foods.group(g)) {
+                    FoodRow(f) { tryAdd(f) }
+                }
+                OutlinedButton(onClick = { customOpen = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                    Text("Własny wpis…")
+                }
             }
             Spacer(Modifier.height(12.dp))
         }
@@ -137,6 +152,7 @@ fun AddScreen(onDone: () -> Unit) {
             dismissButton = { TextButton(onClick = { pending = null }) { Text("Rezygnuję") } }
         )
     }
+    if (settingsOpen) SettingsDialog { settingsOpen = false }
     if (customOpen) {
         CustomDialog(onDismiss = { customOpen = false }) { e ->
             Store.addEntry(epochDay, e)

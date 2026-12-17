@@ -16,12 +16,21 @@ object Store {
     var settings by mutableStateOf(Settings())
         private set
     val days = mutableStateMapOf<Long, DayLog>()
+    var ai by mutableStateOf(AiSettings())
+        private set
+    var lastReview by mutableStateOf("")
+        private set
+    var lastReviewDay by mutableStateOf(0L)
+        private set
 
     fun today(): Long = LocalDate.now().toEpochDay()
 
     fun init(ctx: Context) {
         prefs = ctx.getSharedPreferences("dieta7", Context.MODE_PRIVATE)
         settings = readSettings()
+        ai = readAi()
+        lastReview = prefs.getString("review", "") ?: ""
+        lastReviewDay = prefs.getLong("reviewDay", 0L)
         days.clear()
         for (d in readDays()) days[d.epochDay] = d
     }
@@ -56,6 +65,38 @@ object Store {
         o.put("starch", s.starchLimit)
         o.put("glass", s.glassMl)
         prefs.edit().putString("settings", o.toString()).apply()
+    }
+
+    fun updateAi(a: AiSettings) {
+        ai = a
+        val enc = if (a.key.isBlank()) "" else (try {
+            Secret.encrypt(a.key.trim())
+        } catch (e: Exception) {
+            ""
+        })
+        prefs.edit()
+            .putString("aiKey", enc)
+            .putString("aiHost", a.host)
+            .putString("aiModel", a.model)
+            .putString("aiPrefs", a.prefs)
+            .apply()
+    }
+
+    private fun readAi(): AiSettings {
+        val d = AiSettings()
+        val enc = prefs.getString("aiKey", "") ?: ""
+        return AiSettings(
+            key = if (enc.isBlank()) "" else (Secret.decrypt(enc) ?: ""),
+            host = prefs.getString("aiHost", d.host) ?: d.host,
+            model = prefs.getString("aiModel", d.model) ?: d.model,
+            prefs = prefs.getString("aiPrefs", d.prefs) ?: d.prefs,
+        )
+    }
+
+    fun saveReview(text: String) {
+        lastReview = text
+        lastReviewDay = today()
+        prefs.edit().putString("review", text).putLong("reviewDay", lastReviewDay).apply()
     }
 
     private fun readSettings(): Settings {

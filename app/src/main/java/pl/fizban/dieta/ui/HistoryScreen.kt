@@ -21,7 +21,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
+import pl.fizban.dieta.data.Ai
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,6 +47,9 @@ import pl.fizban.dieta.data.Store
 @Composable
 fun HistoryScreen(onOpenDay: (Long) -> Unit) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var reviewBusy by remember { mutableStateOf(false) }
+    var reviewErr by remember { mutableStateOf("") }
     val s = Store.settings
     val today = Store.today()
     val logged = Store.days.values.filter { it.hasAnything || it.weightKg != null }.sortedByDescending { it.epochDay }
@@ -95,6 +107,41 @@ fun HistoryScreen(onOpenDay: (Long) -> Unit) {
                 }
             }
             Text("Czyste dni: $good / 7 · seria: ${Rules.streak(Store.days, s, today)}", color = Muted, fontSize = 13.sp)
+        }
+
+        if (Store.ai.ready) {
+            SectionCard("Przegląd tygodnia (AI)") {
+                if (Store.lastReview.isNotBlank()) {
+                    Text("Z dnia: ${dayLabel(Store.lastReviewDay)}", color = Muted, fontSize = 12.sp)
+                    Text(Store.lastReview, color = TextMain, fontSize = 14.sp)
+                } else {
+                    Text("AI oceni ostatnie 7 dni względem 7 kroków i zaproponuje jedną zmianę.", color = Muted, fontSize = 13.sp)
+                }
+                if (reviewErr.isNotBlank()) Text(reviewErr, color = Red, fontSize = 13.sp)
+                Button(
+                    onClick = {
+                        reviewBusy = true
+                        reviewErr = ""
+                        scope.launch {
+                            try {
+                                Store.saveReview(Ai.weeklyReview(Store.ai, Store.days.toMap(), Store.settings, Store.today()))
+                            } catch (e: Exception) {
+                                reviewErr = e.message ?: "Błąd"
+                            } finally {
+                                reviewBusy = false
+                            }
+                        }
+                    },
+                    enabled = !reviewBusy,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (reviewBusy) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    } else {
+                        Text(if (Store.lastReview.isBlank()) "✨ Oceń tydzień" else "✨ Oceń ponownie")
+                    }
+                }
+            }
         }
 
         if (weights.size >= 2) {
